@@ -1,0 +1,9 @@
+# Vercel reads this file instead of .gitignore, so secrets are listed again here.
+.env*
+.venv
+.vercel
+__pycache__
+.pytest_cache
+.ruff_cache
+docs
+tests
