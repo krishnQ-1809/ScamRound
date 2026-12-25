@@ -27,6 +27,12 @@ def test_game_does_not_reveal_answers():
         assert secret not in raw
 
 
+def test_story_is_told_in_three_short_lines():
+    story = start()["phone"]["story"]
+    assert len(story) == 3
+    assert all(len(line) <= 60 for line in story)
+
+
 def test_unknown_game_is_404():
     assert chat({"game_id": "nope"}, [player("ฮัลโหล")]).status_code == 404
 

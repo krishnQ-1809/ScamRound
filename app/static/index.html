@@ -3,17 +3,31 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
-    <link rel="icon" href="icons.svg" />
+    <meta name="theme-color" content="#050505" />
+    <meta name="description" content="เกมซ้อมรับสายจากคนที่อ้างว่าเป็นตำรวจ คุย เช็ก แล้วตัดสินว่าเป็นตัวจริงหรือตัวปลอม" />
     <title>ScamDrill ซ้อมรับสายมิจฉาชีพ</title>
+    <link rel="icon" href="icon.svg" />
     <link rel="stylesheet" href="style.css" />
     <script type="module" src="app.js"></script>
   </head>
-  <body>
-    <main class="phone">
-      <div class="status"><span>16:12</span><span>เครื่องจำลอง</span></div>
-      <div id="notice"></div>
-      <div id="screen"></div>
-    </main>
+  <body data-mode="intro">
+    <div class="backdrop" aria-hidden="true"></div>
+    <main id="page"></main>
+    <div class="stage">
+      <section class="phone" aria-label="มือถือของตัวละคร">
+        <div class="status"><span>16:12</span><span>เครื่องจำลอง</span></div>
+        <div id="notice"></div>
+        <div id="screen"></div>
+      </section>
+    </div>
+    <dialog id="verdict" aria-labelledby="verdict-title">
+      <h2 id="verdict-title">คนที่โทรมาเป็นใคร</h2>
+      <div class="choices">
+        <button type="button" value="real">ตำรวจจริง</button>
+        <button type="button" value="fake">ตำรวจปลอม</button>
+      </div>
+      <button type="button" value="check" class="plain">ยังไม่แน่ใจ ขอเช็กมือถือก่อน</button>
+    </dialog>
     <p id="live" class="sr-only" aria-live="polite"></p>
     <noscript>เกมนี้ต้องเปิด JavaScript</noscript>
   </body>

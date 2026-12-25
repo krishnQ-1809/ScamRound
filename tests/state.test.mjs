@@ -78,3 +78,29 @@ test("verdict moves to the next call, then to the summary", () => {
   assert.equal(s.phase, "summary");
   assert.deepEqual(s.records.map((r) => r.verdict), ["fake", "real"]);
 });
+
+test("the phone starts on the incoming call and other apps can be opened first", () => {
+  const s = initial(game());
+  assert.equal(s.screen, "incoming");
+  assert.equal(run(s, { type: "open", screen: "bank" }).phase, "ringing");
+});
+
+test("hanging up asks for a verdict, and the player may check the phone first", () => {
+  let s = run(talking(), { type: "hangup" });
+  assert.equal(s.deciding, true);
+  s = run(s, { type: "check" });
+  assert.equal(s.deciding, false);
+  assert.equal(s.screen, "home");
+  assert.equal(run(s, { type: "decide" }).deciding, true);
+});
+
+test("the last reply stays readable before the verdict question", () => {
+  const s = run(talking(), ...say("ค่ะ"), replied({ ended: true }));
+  assert.equal(s.deciding, false);
+  assert.equal(s.screen, "phone");
+});
+
+test("the verdict question cannot open during a call", () => {
+  const s = talking();
+  assert.equal(reduce(s, { type: "decide" }), s);
+});

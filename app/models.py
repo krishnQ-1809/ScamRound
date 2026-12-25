@@ -42,7 +42,7 @@ class Station(BaseModel):
 class Persona(BaseModel):
     id: str
     card: Card
-    story: str
+    story: list[str]
     balance: int
     transactions: list[Transaction]
     inbox: list[Sms]

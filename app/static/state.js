@@ -6,7 +6,8 @@ export const MAX_LENGTH = 300;
 export function initial(game) {
   return {
     game,
-    screen: "home",
+    screen: "incoming",
+    deciding: false, // กำลังเปิดหน้าถามว่าจริงหรือปลอม
     phase: "ringing", // ringing → talking → ended → (สายถัดไป หรือ summary)
     callIndex: 0,
     records: game.calls.map(() => ({ messages: [], verdict: null })),
@@ -97,15 +98,28 @@ export function reduce(state, action) {
 
     case "hangup":
       if (state.phase !== "talking") return state;
-      return { ...state, phase: "ended", pending: false, draft: "", error: null, screen: "phone" };
+      return { ...state, phase: "ended", pending: false, draft: "", error: null, screen: "phone", deciding: true };
+
+    case "decide":
+      return state.phase === "ended" ? { ...state, deciding: true } : state;
+
+    case "check":
+      return { ...state, deciding: false, screen: "home" };
 
     case "verdict": {
       if (state.phase !== "ended") return state;
       const records = updateRecord(state, () => ({ verdict: action.verdict }));
       const last = state.callIndex === state.records.length - 1;
       return last
-        ? { ...state, records, phase: "summary", screen: "summary" }
-        : { ...state, records, phase: "ringing", screen: "home", callIndex: state.callIndex + 1 };
+        ? { ...state, records, deciding: false, phase: "summary" }
+        : {
+            ...state,
+            records,
+            deciding: false,
+            phase: "ringing",
+            screen: "incoming",
+            callIndex: state.callIndex + 1,
+          };
     }
 
     case "summarized":
