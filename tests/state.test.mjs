@@ -1,0 +1,80 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { initial, reduce } from "../app/static/state.js";
+
+const game = (calls = 1) => ({
+  game_id: "g",
+  phone: { inbox: [{ sender: "ร้านค้า", text: "ลดราคา" }] },
+  calls: Array.from({ length: calls }, () => ({ caller: "เบอร์แปลก", opener: "สวัสดี" })),
+});
+const run = (state, ...actions) => actions.reduce(reduce, state);
+const talking = (calls) => run(initial(game(calls)), { type: "answer" });
+const say = (text) => [{ type: "draft", text }, { type: "send" }];
+const replied = (extra = {}) => ({
+  type: "replied", callIndex: 0, reply: { text: "ครับ", sms: [], ended: false, ...extra },
+});
+
+test("answering starts the call with the opener", () => {
+  const s = talking();
+  assert.equal(s.phase, "talking");
+  assert.equal(s.screen, "phone");
+  assert.deepEqual(s.records[0].messages, [{ role: "officer", text: "สวัสดี" }]);
+});
+
+test("a second send while waiting does nothing", () => {
+  const s = run(talking(), ...say("ใครคะ"));
+  assert.equal(s.pending, true);
+  assert.equal(reduce(s, { type: "send" }), s);
+});
+
+test("empty and overlong text is not sent", () => {
+  for (const text of ["", "   ", "ก".repeat(301)]) {
+    assert.equal(run(talking(), ...say(text)).pending, false);
+  }
+});
+
+test("a failed send returns the text and does not use a turn", () => {
+  const s = run(talking(), ...say("ใครคะ"), { type: "failed", callIndex: 0 });
+  assert.equal(s.draft, "ใครคะ");
+  assert.equal(s.records[0].messages.length, 1);
+  assert.equal(s.pending, false);
+  assert.ok(s.error);
+});
+
+test("opening an app keeps the call going", () => {
+  const s = run(talking(), { type: "open", screen: "bank" });
+  assert.equal(s.phase, "talking");
+  assert.equal(s.screen, "bank");
+});
+
+test("sms arrives unread and is read by opening messages", () => {
+  let s = run(talking(), ...say("ค่ะ"), replied({ sms: [{ sender: "ธนาคาร", text: "รหัส" }] }));
+  assert.equal(s.unread, 1);
+  assert.equal(s.inbox[0].sender, "ธนาคาร");
+  s = run(s, { type: "open", screen: "messages" });
+  assert.equal(s.unread, 0);
+});
+
+test("a reply after hanging up is ignored", () => {
+  const s = run(talking(), ...say("ค่ะ"), { type: "hangup" });
+  assert.equal(reduce(s, replied()), s);
+});
+
+test("the last reply ends the call", () => {
+  const s = run(talking(), ...say("ค่ะ"), replied({ ended: true }));
+  assert.equal(s.phase, "ended");
+});
+
+test("verdict only counts after the call ends", () => {
+  const s = talking();
+  assert.equal(reduce(s, { type: "verdict", verdict: "fake" }), s);
+});
+
+test("verdict moves to the next call, then to the summary", () => {
+  let s = run(talking(2), { type: "hangup" }, { type: "verdict", verdict: "fake" });
+  assert.equal(s.callIndex, 1);
+  assert.equal(s.phase, "ringing");
+  s = run(s, { type: "answer" }, { type: "hangup" }, { type: "verdict", verdict: "real" });
+  assert.equal(s.phase, "summary");
+  assert.deepEqual(s.records.map((r) => r.verdict), ["fake", "real"]);
+});
