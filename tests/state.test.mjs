@@ -47,12 +47,33 @@ test("opening an app keeps the call going", () => {
   assert.equal(s.screen, "bank");
 });
 
-test("sms arrives unread and is read by opening messages", () => {
+test("sms stays unread until its thread is opened", () => {
   let s = run(talking(), ...say("ค่ะ"), replied({ sms: [{ sender: "ธนาคาร", text: "รหัส" }] }));
   assert.equal(s.unread, 1);
   assert.equal(s.inbox[0].sender, "ธนาคาร");
   s = run(s, { type: "open", screen: "messages" });
+  assert.equal(s.unread, 1);
+  s = run(s, { type: "read", sender: "ร้านค้า" });
+  assert.equal(s.unread, 1);
+  s = run(s, { type: "read", sender: "ธนาคาร" });
   assert.equal(s.unread, 0);
+  assert.equal(s.screen, "thread");
+});
+
+test("sms for the thread on screen counts as read", () => {
+  const s = run(talking(), ...say("ค่ะ"), { type: "read", sender: "ธนาคาร" },
+    replied({ sms: [{ sender: "ธนาคาร", text: "รหัส" }] }));
+  assert.equal(s.unread, 0);
+});
+
+test("things on the desk can be picked up during a call, one at a time", () => {
+  let s = run(talking(), { type: "hold", thing: "id" });
+  assert.equal(s.held, "id");
+  assert.equal(s.phase, "talking");
+  s = run(s, { type: "hold", thing: "book" });
+  assert.equal(s.held, "book");
+  assert.equal(run(s, { type: "hold", thing: "book" }).held, null);
+  assert.equal(run(s, { type: "hangup" }).held, null);
 });
 
 test("a reply after hanging up is ignored", () => {

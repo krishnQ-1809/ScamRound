@@ -3,13 +3,14 @@ import logging
 import pytest
 from fastapi.testclient import TestClient
 
+from app.games import PERSONAS
 from app.main import app
 
 client = TestClient(app)
 
 
-def start() -> dict:
-    return client.post("/api/game").json()
+def start(character: str = "manee") -> dict:
+    return client.post("/api/game", json={"character": character}).json()
 
 
 def chat(game: dict, messages: list[dict], call_index: int = 0):
@@ -22,14 +23,34 @@ def player(text: str) -> dict:
 
 
 def test_game_does_not_reveal_answers():
-    raw = client.post("/api/game").text
-    for secret in ("kind", "clues", "brief", "real_", "fake_", "fallback"):
-        assert secret not in raw
+    for character in PERSONAS:
+        raw = client.post("/api/game", json={"character": character}).text
+        for secret in ("kind", "clues", "brief", "real_", "fake_", "fallback", "hook", "fee"):
+            assert f'"{secret}' not in raw
 
 
-def test_story_is_told_in_three_short_lines():
-    story = start()["phone"]["story"]
-    assert len(story) == 3
+def test_three_different_characters_are_offered():
+    seen = set()
+    for _ in range(60):
+        offered = [person["id"] for person in client.get("/api/characters?skip=manee").json()]
+        assert len(set(offered)) == 3
+        seen.update(offered)
+    assert seen == set(PERSONAS) - {"manee"}
+
+
+def test_offer_does_not_include_bank_or_otp():
+    raw = client.get("/api/characters").text
+    assert "otp" not in raw and "bank_account" not in raw
+
+
+def test_unknown_character_is_404():
+    assert client.post("/api/game", json={"character": "nope"}).status_code == 404
+
+
+@pytest.mark.parametrize("character", PERSONAS)
+def test_story_is_told_in_a_few_short_lines(character):
+    story = start(character)["phone"]["story"]
+    assert len(story) in (3, 4)
     assert all(len(line) <= 60 for line in story)
 
 
@@ -95,4 +116,5 @@ def test_page_and_security_header():
     page = client.get("/")
     assert page.status_code == 200
     assert page.headers["content-security-policy"] == "default-src 'self'"
+    assert client.get("/icons.svg").headers["cache-control"] == "no-cache"
     assert client.get("/healthz").json() == {"ok": True}

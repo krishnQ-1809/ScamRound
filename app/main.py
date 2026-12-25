@@ -8,10 +8,14 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from app import officer, summary
-from app.games import ALL_GAMES, random_game
+from app.games import ALL_GAMES, random_cast
 from app.models import CallRecord, Game, Message, Reply, Summary
 
 app = FastAPI(title="ScamDrill", docs_url=None, redoc_url=None)
+
+
+class GameRequest(BaseModel):
+    character: str
 
 
 class ChatRequest(BaseModel):
@@ -43,10 +47,12 @@ def check_messages(messages: list[Message]) -> None:
 
 
 @app.middleware("http")
-async def security_headers(request, call_next):
+async def add_headers(request, call_next):
     response = await call_next(request)
     response.headers["Content-Security-Policy"] = "default-src 'self'"
     response.headers["X-Content-Type-Options"] = "nosniff"
+    # ให้เบราว์เซอร์ถามก่อนใช้ไฟล์ที่จำไว้ ไม่งั้นหลังอัปเดตจะได้ไฟล์เก่าปนใหม่
+    response.headers["Cache-Control"] = "no-cache"
     return response
 
 
@@ -55,13 +61,25 @@ def healthz() -> dict:
     return {"ok": True}
 
 
+@app.get("/api/characters")
+def characters(skip: str = "") -> list[dict]:
+    """ตัวละครที่สุ่มมาให้เลือกรอบนี้"""
+    return [
+        {
+            **person.model_dump(include={"id", "nick", "age", "job", "line", "profile"}),
+            "card": {"name": person.card.name, "national_id": person.card.national_id},
+        }
+        for person in random_cast(skip)
+    ]
+
+
 @app.post("/api/game")
-def new_game() -> dict:
+def new_game(request: GameRequest) -> dict:
     """ส่งเฉพาะสิ่งที่ผู้เล่นเห็นได้ ห้ามส่งเฉลย"""
-    game = random_game()
+    game = find_game(request.character)
     return {
         "game_id": game.id,
-        "phone": game.persona,
+        "phone": game.persona.model_dump(exclude={"hook", "fee", "call_name"}),
         "calls": [
             {"caller": call.script.caller, "opener": call.script.opener} for call in game.calls
         ],

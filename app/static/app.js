@@ -1,5 +1,6 @@
 // วาดหน้าจอจากสถานะ และคุยกับเซิร์ฟเวอร์
 import { initial, reduce, turnsUsed, MAX_LENGTH, MAX_TURNS } from "./state.js";
+import { glitch } from "./glitch.js";
 
 const page = document.getElementById("page");
 const dialog = document.getElementById("verdict");
@@ -8,7 +9,7 @@ const notice = document.getElementById("notice");
 const live = document.getElementById("live");
 const APPS = [
   ["phone", "โทรศัพท์"], ["messages", "ข้อความ"], ["bank", "ธนาคาร"],
-  ["case", "แจ้งความ"], ["search", "ค้นหา"], ["card", "บัตรของฉัน"],
+  ["case", "แจ้งความ"], ["search", "ค้นหา"], ["card", "บัตรดิจิทัล"],
 ];
 const SOURCES = [
   ["3 สิ่งที่ตำรวจจริงจะไม่ทำ (คมชัดลึก)", "https://www.komchadluek.net/news/general-news/607959"],
@@ -17,6 +18,13 @@ const SOURCES = [
   ["วิธีเช็กว่าพนักงานสอบสวนมีตัวตนจริง (สวพ.FM91)", "https://www.fm91bkk.com/newsarticle/4905"],
 ];
 let state = null;
+const scene = document.querySelector(".scene");
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+let tear = () => {}; // สั่งให้ภาพฉีกหนึ่งจังหวะ
+glitch(scene).then((kick) => { if (kick) tear = kick; }).catch(console.warn);
+
+// เบราว์เซอร์ไม่รู้จักคำว่า "เช็ก" จึงชอบตัดบรรทัดกลางคำ ใส่ตัวเชื่อมที่มองไม่เห็นกันไว้
+const keepWords = (child) => (typeof child === "string" ? child.replaceAll("เช็ก", "เช็\u2060ก") : child);
 
 // ใส่ข้อความด้วย textContent เท่านั้น สิ่งที่ผู้เล่นพิมพ์จึงไม่กลายเป็น HTML
 function el(tag, props = {}, ...children) {
@@ -27,7 +35,7 @@ function el(tag, props = {}, ...children) {
     else if (key === "label") node.setAttribute("aria-label", value);
     else node[key] = value;
   }
-  node.append(...children.filter((child) => child !== null));
+  node.append(...children.filter((child) => child !== null).map(keepWords));
   return node;
 }
 
@@ -38,12 +46,18 @@ function icon(name) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
   svg.setAttribute("aria-hidden", "true");
-  use.setAttribute("href", `icons.svg#${name}`);
+  use.setAttribute("href", `icons.svg?v=2#${name}`);
   svg.append(use);
   return svg;
 }
 
-const baht = (amount) => `${amount.toLocaleString("th-TH")} บาท`;
+function portrait(id) {
+  const svg = icon("");
+  svg.firstChild.setAttribute("href", `faces.svg#${id}`);
+  return svg;
+}
+
+const money = (amount) => amount.toLocaleString("th-TH", { minimumFractionDigits: 2 });
 const group = (digits, sizes) => {
   let start = 0;
   return sizes.map((size) => digits.slice(start, (start += size))).join("-");
@@ -63,7 +77,7 @@ async function post(path, body) {
 function dispatch(action) {
   const before = state;
   state = reduce(state, action);
-  if (state !== before && action.type !== "draft") render();
+  if (state !== before && action.type !== "draft") render(action.type);
 }
 
 async function send() {
@@ -108,34 +122,101 @@ dialog.addEventListener("cancel", (event) => {
 });
 
 const open = (name) => dispatch({ type: "open", screen: name });
+const read = (sender) => dispatch({ type: "read", sender });
 
-function appPage(title, ...children) {
-  return [
-    el("header", { class: "bar" },
-      el("button", { type: "button", label: "กลับหน้าหลัก", on: ["click", () => open("home")] }, icon("back")),
-      el("h2", {}, title)),
-    el("div", { class: "body" }, ...children),
-  ];
+function bar(title, { extra = null, before = null, back = "home" } = {}) {
+  return el("header", { class: "bar" },
+    el("button", { type: "button", label: back === "home" ? "กลับหน้าหลัก" : "กลับ", on: ["click", () => open(back)] }, icon("back")),
+    before, el("h2", {}, title), extra);
+}
+// แอปทั้งหมดจัดวางตามแอปจริงประเภทเดียวกัน แต่ใช้ชื่อสมมติและไม่ใช้โลโก้จริง
+const appPage = (header, ...children) => [el("div", { class: "app" }, header, el("div", { class: "scroll" }, ...children))];
+
+const spaced = (digits) => group(digits, [1, 4, 5, 2, 1]).replaceAll("-", " ");
+const accountNo = (digits) => group(digits, [3, 1, 5, 1]);
+const facts = (pairs) => el("dl", {}, ...pairs.flatMap(([label, value]) => [el("dt", {}, label), el("dd", {}, value)]));
+// ตัวอักษรแรกของชื่อ ข้ามสระที่เขียนนำหน้า
+const avatar = (name) => el("span", { class: "avatar", ariaHidden: "true" }, name.replace(/^[เแโใไ]/, "")[0]);
+
+const place = (id) => el("img", { class: "place", src: `places/${id}.webp`, alt: "" });
+
+function idCard({ id, card, profile }) {
+  const [first, last] = profile.name_en.split(" ");
+  const part = (name, ...children) => el("span", { class: name }, ...children);
+  return el("div", { class: "idc" },
+    part("seal", "เกม"), part("title", "บัตรประจำตัวประชาชน"), part("title-en en", "Thai National ID Card"),
+    part("no-label", "เลขประจำตัวประชาชน", el("br"), part("en", "Identification Number")), part("no", spaced(card.national_id)),
+    part("name", "ชื่อตัวและชื่อสกุล", el("b", {}, `${profile.title} ${card.name}`)), part("chip"),
+    part("name-en en", "Name  ", el("b", {}, `${profile.title_en} ${first}`), el("br"), "Last name  ", el("b", {}, last)),
+    part("birth", "เกิดวันที่", el("b", {}, profile.birth)), part("address", `ที่อยู่ ${profile.address}`),
+    part("issued", profile.issued, el("br"), "วันออกบัตร"), part("sample", "บัตรสมมติในเกม"),
+    part("expires", profile.expires, el("br"), "วันบัตรหมดอายุ"), part("face", portrait(id)));
 }
 
-const pair = (label, value) =>
-  el("li", { class: "pair" }, el("span", { class: "soft" }, label), el("span", {}, value));
+function passbook() {
+  const { card, profile, station, balance, transactions } = state.game.phone;
+  let left = balance;
+  const rows = transactions.map(({ time, label, amount }) => {
+    const cells = [time.split(" ").slice(0, -1).join(" "), label, amount < 0 ? money(-amount) : "", amount > 0 ? money(amount) : "", money(left)];
+    left -= amount;
+    return el("tr", {}, ...cells.map((cell) => el("td", {}, cell)));
+  }).reverse(); // สมุดจริงพิมพ์รายการเก่าไว้บน
+  const owner = facts([["ชื่อบัญชี", `${profile.title} ${card.name}`], ["เลขที่บัญชี", accountNo(card.bank_account)], ["สาขา", station.name.replace("สภ.", "")]]);
+  owner.className = "owner";
+  return el("div", { class: "passbook" },
+    el("p", { class: "brand" }, el("span", {}, "ธนาคารสมมติ"), el("span", {}, "สมุดเงินฝากออมทรัพย์")), owner,
+    el("table", {}, el("thead", {}, el("tr", {}, ...["วันที่", "รายการ", "ถอน", "ฝาก", "คงเหลือ"].map((name) => el("th", {}, name)))),
+      el("tbody", {}, ...rows)));
+}
+
+// จัดฉากครั้งเดียวต่อเกม จากนั้นสลับคลาสอย่างเดียว ภาพหยิบขึ้นจึงลื่น
+const desk = document.getElementById("desk");
+const THINGS = { id: ["บัตรประชาชน", () => idCard(state.game.phone)], book: ["สมุดบัญชี", passbook] };
+function layDesk() {
+  const scene = place(state.game.phone.id);
+  const stage = desk.parentElement;
+  stage.querySelector(".place")?.remove();
+  stage.prepend(scene);
+  stage.style.setProperty("--wall", `url("${scene.src}")`);
+  desk.replaceChildren(
+    el("button", { type: "button", class: "scrim", tabIndex: -1, label: "วางลง", on: ["click", () => hold(state.held)] }),
+    ...Object.entries(THINGS).map(([name, [label, draw]]) =>
+      el("div", { class: `thing ${name}` }, draw(),
+        el("button", { type: "button", on: ["click", () => hold(name)] }, el("span", {}, label)))));
+}
+const hold = (thing) => dispatch({ type: "hold", thing });
+function renderDesk() {
+  desk.classList.toggle("holding", Boolean(state.held));
+  for (const [name, [label]] of Object.entries(THINGS)) {
+    const thing = desk.querySelector(`.${name}`);
+    const held = state.held === name;
+    thing.classList.toggle("held", held);
+    thing.querySelector("button span").textContent = held ? "แตะเพื่อวางลง" : label;
+    thing.querySelector("button").setAttribute("aria-label", `${held ? "วาง" : "หยิบ"}${label}${held ? "ลง" : "ขึ้นมาดู"}`);
+  }
+}
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && state?.held) hold(state.held);
+});
+
+const decide = () => dispatch({ type: "decide" });
 
 const VIEWS = {
   incoming() {
     const { caller } = state.game.calls[state.callIndex];
     return [el("div", { class: "incoming" },
-      el("p", { class: "soft" }, `สายเข้า ${state.callIndex + 1} จาก ${state.game.calls.length}`),
+      el("p", {}, `สายเข้า ${state.callIndex + 1} จาก ${state.game.calls.length}`),
       el("h2", {}, caller),
-      el("p", { class: "soft" }, "เบอร์ที่ไม่รู้จัก"),
+      el("p", { class: "tag" }, "เบอร์ที่ไม่รู้จัก"),
       el("div", { class: "ringer" }, icon("phone")),
-      button("รับสาย", () => dispatch({ type: "answer" }), "answer"),
-      button("ดูมือถือก่อน", () => open("home"), "later"))];
+      el("button", { type: "button", class: "ring safe", on: ["click", () => dispatch({ type: "answer" })] },
+        icon("phone"), el("b", {}, "รับสาย"), el("span", {}, "คุยด้วยการพิมพ์")),
+      button("ดูมือถือก่อน", () => open("home"), "cut later"))];
   },
 
   home() {
     return [el("div", { class: "home" },
-      el("p", { class: "clock" }, "16:12"),
+      el("p", { class: "clock" }, "18:42"),
       el("div", { class: "apps" }, ...APPS.map(([name, label]) =>
         el("button", { type: "button", on: ["click", () => open(name)] },
           el("span", { class: `tile t-${name}` }, icon(name),
@@ -143,54 +224,93 @@ const VIEWS = {
           label))))];
   },
 
-  phone() {
+  phone(cause) {
     const { caller } = state.game.calls[state.callIndex];
     if (state.phase === "ringing") return VIEWS.incoming();
+    const talking = state.phase === "talking";
     const { messages } = state.records[state.callIndex];
+    const last = messages.findLastIndex(({ role }) => role === "officer");
+    const fresh = cause === "answer" || cause === "replied" ? " new" : "";
     const log = el("div", { class: "log", tabIndex: 0, label: "บทสนทนา" },
-      ...messages.map(({ role, text }) => el("p", { class: role }, text)),
-      state.pending ? el("p", { class: "officer soft" }, "กำลังพูด...") : null);
-    const [bar] = appPage(caller);
-    return [bar, log, state.phase === "talking" ? speakBox() : el("div", { class: "speak" }, el("p", { class: "soft row" }, "สายจบแล้ว"),
-      button("ตัดสินว่าเป็นใคร", () => dispatch({ type: "decide" }), "red"))];
+      ...messages.map(({ role, text }, index) =>
+        el("p", { class: index === last && !state.pending ? `officer last${fresh}` : role },
+          el("span", { class: "sr-only" }, role === "officer" ? "เขา: " : "คุณ: "), text)),
+      state.pending ? el("p", { class: "officer" }, "กำลังพูด...") : null);
+    const voice = el("span", { class: "voice", ariaHidden: "true" }, ...Array.from({ length: 4 }, () => el("span")));
+    return [bar(caller, { extra: talking ? voice : null }), log, talking ? speakBox() : el("div", { class: "speak" },
+      el("p", {}, "สายจบแล้ว คุณคิดว่าเขาเป็นใคร"),
+      el("div", { class: "row" },
+        button("เช็กมือถือ", () => open("home"), "cut"), button("ตัดสินเลย", decide, "red cut")))];
   },
 
   messages() {
-    return appPage("ข้อความ", el("ul", { class: "list" }, ...state.inbox.map(({ sender, text }) =>
-      el("li", {}, el("strong", {}, sender), el("p", {}, text)))));
+    const rooms = [...new Set(state.inbox.map(({ sender }) => sender))].map((sender) => {
+      const sms = state.inbox.find((item) => item.sender === sender);
+      const fresh = state.inbox.some((item) => item.sender === sender && item.fresh);
+      return el("li", {}, el("button", { type: "button", class: fresh ? "fresh" : "", on: ["click", () => read(sender)] },
+        avatar(sender), el("b", {}, sender), el("small", {}, sms.time ? sms.time.split(" ")[0] : "ตอนนี้"),
+        el("span", { class: "peek" }, sms.mine ? `คุณ: ${sms.text}` : sms.text),
+        fresh ? el("span", { class: "dot", label: "ยังไม่ได้อ่าน", role: "img" }) : null));
+    });
+    return appPage(bar("ข้อความ"), el("ul", { class: "rooms" }, ...rooms));
+  },
+
+  thread() {
+    const { thread } = state;
+    const bubbles = state.inbox.filter(({ sender }) => sender === thread).reverse()
+      .flatMap(({ text, time, mine }) => [el("small", {}, time || "วันนี้ 18:42"), el("p", { class: mine ? "mine" : "" }, text)]);
+    const [view] = appPage(bar(thread, { before: avatar(thread), back: "messages" }), el("div", { class: "chat" }, ...bubbles));
+    if (!state.game.phone.contacts.includes(thread)) view.append(el("p", { class: "noreply" }, "ผู้ส่งนี้ไม่รับข้อความตอบกลับ"));
+    return [view];
   },
 
   bank() {
     const { balance, transactions, card } = state.game.phone;
-    return appPage("ธนาคารสมมติ",
-      el("div", {}, el("p", { class: "soft" }, `บัญชี ${group(card.bank_account, [3, 1, 5, 1])}`),
-        el("p", { class: "big" }, baht(balance))),
-      el("ul", { class: "list" }, ...transactions.map(({ label, amount }) =>
-        el("li", { class: "pair" }, el("span", {}, label), el("span", {}, baht(amount))))));
+    return appPage(bar("ธนาคารสมมติ"),
+      el("div", { class: "under" }, el("div", { class: "account" },
+        el("p", {}, "บัญชีออมทรัพย์"), el("p", { class: "dim" }, accountNo(card.bank_account)),
+        el("p", { class: "big" }, money(balance), el("span", {}, " บาท")), el("small", {}, "ยอดเงินที่ใช้ได้"))),
+      el("div", { class: "sheet" }, el("h3", {}, "รายการล่าสุด"),
+        el("ul", { class: "moves" }, ...transactions.map(({ label, amount, time }) => el("li", {},
+          el("span", { class: `way ${amount > 0 ? "plus" : ""}` }, icon(amount > 0 ? "in" : "out")),
+          el("b", {}, label), el("small", {}, time),
+          el("span", { class: `sum ${amount > 0 ? "plus" : ""}` }, `${amount > 0 ? "+" : ""}${money(amount)}`))))));
   },
 
   case() {
-    const { number, title, status } = state.game.phone.case;
-    return appPage("แจ้งความออนไลน์", el("ul", { class: "list" },
-      pair("เลขรับแจ้ง", number), pair("เรื่อง", title), pair("สถานะ", status),
-      pair("สถานี", state.game.phone.station.name)));
+    const { number, title, status, steps } = state.game.phone.case;
+    return appPage(bar("แจ้งความออนไลน์"),
+      el("div", { class: "report" }, el("p", { class: "dim" }, "เลขรับแจ้ง"), el("p", { class: "big" }, number), el("p", {}, title)),
+      el("div", { class: "steps" }, el("h3", {}, "ติดตามสถานะ"),
+        el("ol", {}, ...steps.map(({ label, time }) => el("li", { class: time ? "" : "now" },
+          el("span", { class: "mark" }, time ? icon("check") : null),
+          el("b", {}, time ? label : status), el("small", {}, time || "สถานะตอนนี้"))))));
   },
 
   search() {
-    const { name, phone } = state.game.phone.station;
-    return appPage("ค้นหา", el("p", { class: "soft" }, `ผลค้นหา "${name}"`),
-      el("ul", { class: "list" }, el("li", {}, el("strong", {}, `${name} เว็บไซต์ทางการ`),
-        el("p", {}, `โทร ${phone}`), el("p", { class: "soft" }, "เปิดตลอด 24 ชั่วโมง"))));
+    const { name, phone, site, address } = state.game.phone.station;
+    return appPage(bar("ค้นหา"),
+      el("div", { class: "query" }, icon("search"), el("span", {}, name)),
+      el("div", { class: "result" },
+        el("div", { class: "from" }, icon("lock"), el("span", {}, name), el("small", {}, site)),
+        el("h3", {}, `${name} เว็บไซต์ทางการ`),
+        el("p", { class: "dim" }, `ติดต่อสถานี โทร ${phone} เปิดตลอด 24 ชั่วโมง`)),
+      el("div", { class: "result place" }, el("b", {}, name), el("p", { class: "dim" }, "สถานีตำรวจ"),
+        facts([["โทร", phone], ["เวลา", "เปิดตลอด 24 ชั่วโมง"], ["ที่อยู่", address]])));
   },
 
   card() {
-    const { card } = state.game.phone;
-    return appPage("บัตรของฉัน", el("p", { class: "soft" }, "ข้อมูลสมมติของตัวละคร ใช้แทนข้อมูลจริงของคุณ"),
-      el("ul", { class: "list" }, pair("ชื่อ", card.name),
-        pair("เลขบัตรประชาชน", group(card.national_id, [1, 4, 5, 2, 1])),
-        pair("เลขบัญชี", group(card.bank_account, [3, 1, 5, 1]))));
+    const { id, card, profile } = state.game.phone;
+    return appPage(bar("บัตรดิจิทัล"),
+      el("div", { class: "hello" },
+        el("div", { class: "who" }, el("span", { class: "avatar me" }, portrait(id)),
+          el("p", {}, el("small", {}, "สวัสดี"), el("br"), el("b", {}, `${profile.title} ${card.name}`))),
+        idCard(state.game.phone)),
+      el("div", { class: "facts" }, el("h3", {}, "ข้อมูลในบัตร"),
+        facts([["เลขประจำตัวประชาชน", spaced(card.national_id)], ["วันเกิด", profile.birth],
+          ["ที่อยู่", profile.address], ["วันบัตรหมดอายุ", profile.expires]]),
+        el("small", {}, "ข้อมูลสมมติของตัวละคร ใช้แทนข้อมูลจริงของคุณ")));
   },
-
 };
 
 function speakBox() {
@@ -200,37 +320,70 @@ function speakBox() {
     on: ["input", (event) => dispatch({ type: "draft", text: event.target.value })],
   });
   return el("div", { class: "speak" },
-    el("div", { class: "row" },
-      el("span", { class: "soft" }, `พูดได้อีก ${MAX_TURNS - turnsUsed(state)} ครั้ง`),
-      button("วางสาย", () => dispatch({ type: "hangup" }), "red")),
     state.error ? el("p", { class: "error", role: "alert" }, state.error) : null,
     el("form", { on: ["submit", (event) => { event.preventDefault(); send(); }] },
-      input, el("button", { class: "dark" }, "พูด")));
+      input, el("button", { class: "cut say", disabled: state.pending }, "พูด")),
+    el("p", { class: "soft" }, `พูดได้อีก ${MAX_TURNS - turnsUsed(state)} ครั้ง`),
+    el("div", { class: "row" },
+      button("เช็กมือถือ", () => open("home"), "cut"),
+      button("วางสาย", () => dispatch({ type: "hangup" }), "red cut")));
 }
 
-function renderNotice() {
+function renderNotice(cause) {
   notice.replaceChildren();
   if (state.unread) {
-    const { sender, text } = state.inbox[0];
-    notice.append(button(`${sender}: ${text}`, () => open("messages")));
+    const { sender, text } = state.inbox.find((sms) => sms.fresh);
+    notice.append(el("button", { type: "button", class: cause === "replied" ? "new" : "", on: ["click", () => read(sender)] },
+      icon("messages"), el("span", {}, el("b", {}, sender), text)));
   }
   if (["phone", "incoming"].includes(state.screen)) return;
-  const [text, name] = {
-    ringing: ["มีสายเข้า แตะเพื่อดู", "incoming"],
-    talking: ["กำลังคุยสาย แตะเพื่อกลับ", "phone"],
-    ended: ["สายจบแล้ว แตะเพื่อตัดสิน", "decide"],
+  const [text, action] = {
+    ringing: ["มีสายเข้า แตะเพื่อดู", () => open("incoming")],
+    talking: ["กำลังคุยสาย แตะเพื่อกลับ", () => open("phone")],
+    ended: ["สายจบแล้ว แตะเพื่อตัดสิน", decide],
   }[state.phase];
-  notice.append(button(text, () => (name === "decide" ? dispatch({ type: "decide" }) : open(name)), "oncall"));
+  notice.append(el("button", { type: "button", class: "oncall", on: ["click", action] }, icon("phone"), el("span", {}, text)));
 }
 
-function render() {
-  if (state.deciding && !dialog.open) dialog.showModal();
+// คำแนะนำข้างมือถือ เห็นเฉพาะจอกว้าง
+function renderHint() {
+  const [title, text] = {
+    ringing: ["มีสายเข้า", "รับสายเลย หรือดูมือถือ บัตร กับสมุดบัญชีก่อนก็ได้"],
+    talking: ["กำลังคุยสาย", "พิมพ์ตอบเขา เปิดแอปหรือหยิบของดูไปด้วยได้"],
+    ended: ["สายจบแล้ว", "เช็กในมือถือให้พอ แล้วค่อยตัดสินว่าเขาเป็นใคร"],
+  }[state.phase];
+  document.getElementById("hint").replaceChildren(el("b", {}, title), el("br"), el("span", {}, text));
+}
+
+// กล้องเข้าใกล้หรือถอยออก พร้อมภาพฉีกหนึ่งจังหวะ
+function camera(zoom, from) {
+  if (from) {
+    scene.style.setProperty("--zoom", from);
+    scene.getBoundingClientRect(); // ให้เบราว์เซอร์รับค่าเริ่มก่อน ภาพจึงค่อยๆ เลื่อน
+  }
+  scene.style.setProperty("--zoom", zoom);
+  tear();
+}
+
+function render(cause) {
+  document.body.toggleAttribute("data-deciding", state.deciding);
+  if (state.deciding && !dialog.open) {
+    document.getElementById("caller").textContent = `${state.game.calls[state.callIndex].caller} บอกว่าเป็นตำรวจ`;
+    camera(2, 1.3);
+    dialog.showModal();
+  }
   if (!state.deciding && dialog.open) dialog.close();
-  if (state.phase === "summary") return showPage("summary", summaryPage());
+  if (state.phase === "summary") {
+    camera(1);
+    return showPage("summary", summaryPage());
+  }
 
   document.body.dataset.mode = "play";
-  renderNotice();
-  screen.replaceChildren(...VIEWS[state.screen]());
+  renderNotice(cause);
+  renderHint();
+  renderDesk();
+  screen.parentElement.dataset.app = state.screen === "incoming" ? "" : state.screen;
+  screen.replaceChildren(...VIEWS[state.screen](cause));
   const log = screen.querySelector(".log");
   if (log) log.scrollTop = log.scrollHeight;
   if (!state.deciding) document.getElementById("say")?.focus({ preventScroll: true });
@@ -243,60 +396,124 @@ function showPage(mode, content) {
 }
 
 function summaryPage() {
-  const { summary, error } = state;
+  const { summary, error, game } = state;
   if (!summary) {
-    return el("div", { class: "summary" }, el("p", {}, error ?? "กำลังเปิดเฉลย..."),
-      error ? button("ลองใหม่", loadSummary, "red") : null);
+    return el("div", { class: "summary" }, el("header", {},
+      el("h1", {}, error ?? "กำลังเปิดเฉลย..."),
+      error ? button("ลองใหม่", loadSummary, "cut") : null));
   }
-  return el("div", { class: "summary" },
-    el("h1", {}, `ทายถูก ${summary.correct} จาก ${summary.calls.length} สาย`),
-    ...summary.calls.map((call, index) => el("section", { class: "call" },
-      el("h2", {}, `${state.game.calls[index].caller} คือตำรวจ${call.kind === "fake" ? "ปลอม" : "จริง"}`),
-      ...(call.clues.length
-        ? call.clues.map(({ quote, why }) => el("div", {}, el("blockquote", {}, `"${quote}"`), el("p", { class: "why" }, why)))
-        : [el("p", {}, "คุณวางสายก่อนเจอจุดสังเกต การวางสายเร็วเป็นวิธีที่ปลอดภัย")]))),
-    summary.leaks_checked ? null : el("p", { class: "advice" }, "รุ่นนี้ยังไม่ได้ตรวจว่าคุณเผลอบอกข้อมูลอะไร"),
-    el("p", { class: "advice" }, "ในชีวิตจริง ถึงฟังแล้วคิดว่าเป็นตัวจริง ก็ควรวางสายแล้วโทรกลับเบอร์ทางการที่หาเอง"),
-    button("เล่นใหม่", start, "red"),
-    el("footer", { class: "more" },
-      el("p", { class: "hotline" }, "สงสัยว่าเจอมิจฉาชีพ โทรปรึกษาได้ที่ ", el("a", { href: "tel:1441" }, "1441"), " ตลอด 24 ชั่วโมง"),
+  const answers = summary.calls.map(({ kind, correct, clues }, index) => ({
+    title: `${game.calls[index].caller} คือตำรวจ${kind === "fake" ? "ปลอม" : "จริง"}`, correct, clues,
+  }));
+  const details = el("div", { class: "answers" },
+    el("button", { type: "button", class: "cut to-intro", on: ["click", goHome] }, icon("home"), "กลับหน้าหลัก"),
+    ...answers.map(({ title, clues }) => el("section", {},
+      el("h2", {}, title),
+      clues.length
+        ? el("ul", {}, ...clues.map(({ quote, why }) => el("li", {},
+          el("blockquote", {}, el("span", {}, `"${quote}"`)), el("p", {}, why))))
+        : el("p", {}, "คุณวางสายก่อนเจอจุดสังเกต การวางสายเร็วเป็นวิธีที่ปลอดภัย"))),
+    el("section", {},
+      el("h2", {}, "ในชีวิตจริง"),
+      el("div", {},
+        el("p", { class: "advice" }, "ถึงฟังแล้วคิดว่าเป็นตัวจริง ก็ควรวางสาย แล้วโทรกลับเบอร์ทางการที่หาเอง"),
+        el("a", { class: "ring safe", href: "tel:1441" },
+          icon("phone"), el("b", {}, "โทร 1441"), el("span", {}, "ปรึกษาได้ตลอด 24 ชั่วโมง")))),
+    el("section", {},
+      el("h2", {}, "เล่นอีกรอบ"),
+      el("div", {},
+        summary.leaks_checked ? null : el("p", {}, "รุ่นนี้ยังไม่ได้ตรวจว่าคุณเผลอบอกข้อมูลอะไร"),
+        button("เล่นใหม่", start, "red cut"))),
+    el("footer", {},
       el("h2", {}, "เรื่องในเกมอ้างอิงจาก"),
       el("ul", {}, ...SOURCES.map(([label, href]) =>
         el("li", {}, el("a", { href, target: "_blank", rel: "noopener" }, label))))));
+  return el("div", { class: "summary" },
+    el("header", {},
+      el("h1", {}, "ทายถูก ", el("br"), `${summary.correct} จาก ${answers.length} สาย`),
+      el("ul", {}, ...answers.map(({ title, correct }) => el("li", {},
+        el("span", {}, title), el("b", { class: correct ? "" : "wrong" }, correct ? "คุณทายถูก" : "คุณทายผิด")))),
+      button("ดูว่าสังเกตจากอะไร", () => details.scrollIntoView({ behavior: calm.matches ? "auto" : "smooth" }), "cut")),
+    details);
 }
 
 function showStory(line = 1) {
   const { story } = state.game.phone;
-  const next = () => (line < story.length ? showStory(line + 1) : render());
+  const more = line < story.length;
+  const next = () => (more ? showStory(line + 1) : render());
+  camera(1 + 0.5 * (line / story.length));
+  live.textContent = story[line - 1];
   showPage("story", el("div", { class: "story", on: ["click", next] },
-    el("ol", {}, ...story.slice(0, line).map((text) => el("li", {}, text))),
+    el("ol", {}, ...story.slice(0, line).map((text) => el("li", {}, el("span", {}, text)))),
     el("nav", {},
-      el("button", { type: "button", id: "next", class: "outline" }, "ไปต่อ"),
-      line < story.length
+      more
+        ? el("button", { type: "button", id: "next", class: "cut" }, "ไปต่อ")
+        : el("button", { type: "button", id: "next", class: "red ring" },
+          icon("phone"), el("b", {}, "ดูมือถือ"), el("span", {}, "มีสายเข้า")),
+      more
         ? button("ข้าม", (event) => { event.stopPropagation(); render(); }, "plain")
         : null)));
   document.getElementById("next").focus({ preventScroll: true });
 }
 
-async function start(event) {
-  const trigger = event.currentTarget;
+// กดแล้วรอเซิร์ฟเวอร์ ถ้าพลาดให้กดซ้ำได้
+async function waiting(trigger, label, work) {
+  const before = label.textContent;
   trigger.disabled = true;
-  trigger.textContent = "กำลังเตรียมเกม...";
+  label.textContent = "รอสักครู่...";
   try {
-    state = initial(await post("/api/game", {}));
-    showStory();
+    await work();
   } catch {
-    trigger.disabled = false;
-    trigger.textContent = "เปิดเกมไม่ได้ กดลองใหม่";
+    label.textContent = before.startsWith("เปิดไม่ได้") ? before : "เปิดไม่ได้ กดลองใหม่";
   }
+  trigger.disabled = false;
 }
 
-showPage("intro", el("div", { class: "intro" },
-  el("h1", {}, "ScamDrill"),
-  el("p", { class: "lines" },
-    "มีคนโทรมา บอกว่าเป็นตำรวจ", el("br"),
-    "เขารู้ชื่อคุณ และรู้ว่าคุณเพิ่งแจ้งความ", el("br"),
-    "คุยกับเขา แล้วเปิดมือถือเช็กให้แน่ใจ", el("br"),
-    "ก่อนตัดสินว่าเขาเป็นตัวจริงหรือตัวปลอม"),
-  button("เริ่มเกม", start, "red"),
-  el("small", {}, "ใช้ข้อมูลสมมติในเกม ห้ามใส่ข้อมูลจริงของคุณ")));
+function start({ currentTarget: trigger }) {
+  waiting(trigger, trigger.querySelector("b") ?? trigger, async () => {
+    const response = await fetch(`/api/characters?skip=${state?.game.game_id ?? ""}`, { signal: AbortSignal.timeout(20000) });
+    if (!response.ok) throw new Error(`characters ${response.status}`);
+    choosePage(await response.json());
+  });
+}
+
+function choosePage(cast) {
+  const pick = (person) => ({ currentTarget: trigger }) =>
+    waiting(trigger, trigger.querySelector(".about b"), async () => {
+      state = initial(await post("/api/game", { character: person.id }));
+      layDesk();
+      showStory();
+    });
+  showPage("choose", el("div", { class: "choose" },
+    el("header", {},
+      el("h1", { tabIndex: -1 }, "คุณจะเป็นใคร"),
+      el("p", {}, el("span", {}, "ทุกคนเพิ่งโดนโกงมา เลือกหนึ่งคนเพื่อเริ่ม"))),
+    el("ul", {}, ...cast.map((person) => {
+      const card = idCard(person);
+      card.setAttribute("aria-hidden", "true");
+      return el("li", {}, el("button", { type: "button", on: ["click", pick(person)] },
+        place(person.id), card, el("span", { class: "about" },
+          el("b", {}, `${person.nick} อายุ ${person.age}`), el("span", {}, person.job), el("span", { class: "line" }, person.line))));
+    }))));
+  page.querySelector("h1").focus({ preventScroll: true });
+}
+
+function goHome() {
+  showIntro();
+  document.querySelector(".intro .ring").focus({ preventScroll: true });
+}
+
+function showIntro() {
+  showPage("intro", el("div", { class: "intro" },
+    el("h1", { label: "ScamDrill" }, el("span", {}, "Scam"), el("span", {}, "Drill")),
+    el("div", { class: "lead" },
+      el("p", { class: "hook" }, el("span", {}, "มีคนโทรมา บอกว่าเป็นตำรวจ")),
+      el("p", {}, el("span", {},
+        "เขารู้ชื่อคุณ และรู้ว่าคุณเพิ่งแจ้งความ", el("br"),
+        "คุยกับเขา เช็กมือถือ แล้วตัดสินว่าจริงหรือปลอม")),
+      el("button", { type: "button", class: "red ring", on: ["click", start] },
+        icon("phone"), el("b", {}, "เริ่มเกม"), el("span", {}, "สายเข้า เบอร์ที่ไม่รู้จัก")),
+      el("small", {}, "ใช้ข้อมูลสมมติในเกม ห้ามใส่ข้อมูลจริงของคุณ"))));
+}
+
+showIntro();

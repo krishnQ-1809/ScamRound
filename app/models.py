@@ -18,33 +18,66 @@ class Card:
     otp: str
 
 
+class Profile(BaseModel):
+    """ข้อมูลอื่นบนบัตรประชาชน ใช้แสดงอย่างเดียว ไม่นับเป็นข้อมูลลับในเกม"""
+
+    title: str
+    title_en: str
+    name_en: str
+    birth: str
+    address: str
+    issued: str
+    expires: str
+
+
 class Sms(BaseModel):
     sender: str
     text: str
+    time: str = ""  # ว่าง = เพิ่งส่งมาระหว่างเล่น
+    mine: bool = False  # ข้อความที่ตัวละครเคยส่งเอง
 
 
 class Transaction(BaseModel):
     label: str
     amount: int
+    time: str
+
+
+class CaseStep(BaseModel):
+    label: str
+    time: str = ""  # ว่าง = ยังไม่ถึงขั้นนี้
 
 
 class Case(BaseModel):
     number: str
     title: str
     status: str
+    steps: list[CaseStep]
 
 
 class Station(BaseModel):
     name: str
     phone: str
+    site: str
+    address: str
 
 
 class Persona(BaseModel):
     id: str
+    nick: str
+    age: int
+    job: str
+    line: str  # ประโยคแนะนำตัวในหน้าเลือกตัวละคร
+    call_name: str  # คนโทรเรียกว่าอะไร
+    lost: int  # โดนโกงไปกี่บาท
+    fee: int  # ค่าดำเนินการที่ตัวปลอมขอ
+    hook: str  # ข่าวดีที่ตัวปลอมใช้เปิดเรื่อง
     card: Card
+    profile: Profile
     story: list[str]
     balance: int
     transactions: list[Transaction]
+    contacts: list[str]  # คนที่รู้จัก ที่เหลือเป็นผู้ส่งอัตโนมัติ
     inbox: list[Sms]
     case: Case
     station: Station

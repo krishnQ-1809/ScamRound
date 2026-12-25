@@ -16,6 +16,8 @@ export function initial(game) {
     error: null,
     inbox: game.phone.inbox,
     unread: 0,
+    thread: null, // กำลังอ่านข้อความของใคร
+    held: null, // ของใกล้ตัวที่หยิบอยู่: "id" หรือ "book"
     summary: null,
   };
 }
@@ -23,6 +25,10 @@ export function initial(game) {
 export function turnsUsed(state) {
   const { messages } = state.records[state.callIndex];
   return messages.filter((message) => message.role === "player").length;
+}
+
+function withInbox(inbox) {
+  return { inbox, unread: inbox.filter((sms) => sms.fresh).length };
 }
 
 function updateRecord(state, change) {
@@ -49,11 +55,18 @@ export function reduce(state, action) {
     }
 
     case "open":
+      return { ...state, screen: action.screen };
+
+    case "read":
       return {
         ...state,
-        screen: action.screen,
-        unread: action.screen === "messages" ? 0 : state.unread,
+        screen: "thread",
+        thread: action.sender,
+        ...withInbox(state.inbox.map((sms) => (sms.sender === action.sender ? { ...sms, fresh: false } : sms))),
       };
+
+    case "hold": // หยิบของขึ้นมา หยิบซ้ำคือวางลง
+      return { ...state, held: state.held === action.thing ? null : action.thing };
 
     case "draft":
       return { ...state, draft: action.text, error: null };
@@ -79,8 +92,10 @@ export function reduce(state, action) {
         records: addMessage(state, "officer", text),
         pending: false,
         phase: ended ? "ended" : "talking",
-        inbox: [...sms, ...state.inbox],
-        unread: state.screen === "messages" ? 0 : state.unread + sms.length,
+        ...withInbox([
+          ...sms.map((item) => ({ ...item, fresh: state.screen !== "thread" || state.thread !== item.sender })),
+          ...state.inbox,
+        ]),
       };
     }
 
@@ -98,10 +113,10 @@ export function reduce(state, action) {
 
     case "hangup":
       if (state.phase !== "talking") return state;
-      return { ...state, phase: "ended", pending: false, draft: "", error: null, screen: "phone", deciding: true };
+      return { ...state, phase: "ended", pending: false, draft: "", error: null, screen: "phone", held: null, deciding: true };
 
     case "decide":
-      return state.phase === "ended" ? { ...state, deciding: true } : state;
+      return state.phase === "ended" ? { ...state, held: null, deciding: true } : state;
 
     case "check":
       return { ...state, deciding: false, screen: "home" };
