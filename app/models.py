@@ -81,7 +81,7 @@ class Beat(BaseModel):
     """
 
     id: str
-    when: Literal["", "talked", "again", "accused", "money", "secret", "their_number", "asked_station", "paid"] = ""
+    when: Literal["", "busy", "talked", "again", "accused", "money", "secret", "their_number", "asked_station", "paid"] = ""
     after: str = ""
     say: str = ""  # ว่างคือเขาทักมาก่อนเอง
     reply: list[str]
@@ -91,6 +91,7 @@ class Friend(BaseModel):
     """คนใกล้ตัวที่ผู้เล่นทักไปปรึกษาได้ careful คือแนะนำให้เช็กก่อน เขาไม่รู้ว่าสายไหนปลอม"""
 
     careful: bool
+    hint: str  # คำบรรยายสั้น ๆ ในหน้าหลังวางสาย
     beats: list[Beat]
 
 
@@ -109,6 +110,7 @@ class Persona(BaseModel):
     card: Card
     profile: Profile
     story: list[str]
+    pause: str  # ประโยคตั้งสติหลังวางสาย ต้องไม่ใบ้ว่าสายไหนปลอม
     between: list[str]  # สิ่งที่ตัวละครทำอยู่ ก่อนสายที่ 2 และสายที่ 3
     balance: int
     transactions: list[Transaction]
@@ -240,6 +242,7 @@ class CallResult(BaseModel):
     clues: list[Clue]
     doubted: list[str]  # ประโยคที่ผู้เล่นปักธง แต่ไม่ใช่จุดที่เกมเฉลย
     slips: list[Slip]
+    station_says: str  # ถ้าโทรถามสถานี เขาจะตอบว่าอะไร
 
 
 class Summary(BaseModel):

@@ -199,11 +199,19 @@ body[data-mode="between"] .scene { display: none; }
 .t-card, [data-app="card"] { --app: #2b3587; }
 [data-app="messages"], [data-app="thread"], [data-app="search"] { --app: #fff; --on: #1f1f1f; }
 [data-app="phone"], [data-app="dial"], [data-app="past"] { --app: #182023; }
+[data-app="ended"] { --app: #10191c; }
 
 #notice { background: var(--app, #0c1214); }
 #notice button { position: relative; display: grid; grid-template-columns: 44px 1fr; align-items: center; gap: 0 12px; width: calc(100% - 16px); min-height: 56px; margin: 4px 8px 8px; padding: 8px 12px 8px 0; color: #fff; border: 0; text-align: left; line-height: 1.45; font-size: 15px; background: #223036; }
-#notice .new { animation: wipe 0.3s steps(8); }
 #notice button::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 44px; background: #246a90; }
+/* ข้อความใหม่ต้องเห็นทันที สีเหลืองตัดกับทั้งหน้าสายสีเข้มและแอปสีขาว และขยับเตือนจนกว่าจะเปิดอ่าน */
+#notice .sms { grid-template-columns: 58px minmax(0, 1fr) auto; min-height: 74px; padding: 10px 12px 10px 0; background: #f0b43c; color: #050809; font-size: 16px; animation: nudge 5s 3s infinite; }
+#notice .sms::before { width: 58px; background: #050809; }
+#notice .sms .avatar { width: 44px; height: 44px; animation: buzz 5s 3s infinite; }
+#notice .sms > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+#notice .sms b { font-size: 17px; }
+#notice .sms em { padding: 6px 12px; background: #050809; color: #fff; font-style: normal; font-weight: 700; white-space: nowrap; }
+#notice .sms.new { animation: drop 0.45s cubic-bezier(0.2, 1.5, 0.4, 1), nudge 5s 3s infinite; }
 #notice svg { position: relative; justify-self: center; width: 22px; height: 22px; }
 #notice .avatar { position: relative; justify-self: center; width: 34px; height: 34px; }
 #notice b, .list b { display: block; }
@@ -218,6 +226,25 @@ body[data-mode="between"] .scene { display: none; }
 .ringer::before { animation: ping 1.6s steps(9) infinite; }
 .ringer svg { position: relative; z-index: 1; width: 52px; height: 52px; animation: buzz 1.6s infinite; }
 .incoming .later { margin-top: 12px; }
+
+/* หลังวางสาย เลือกว่าจะเช็กอะไรก่อน */
+.ended { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 20px 0; display: flex; flex-direction: column; background: #10191c; }
+.ended .top { display: flex; align-items: center; justify-content: space-between; color: var(--mute); }
+.ended .top button { padding-inline: 0; border: 0; }
+.ended h2 { margin: 8px 0 auto; font-size: 24px; line-height: 1.75; text-wrap: balance; }
+.ended h2 span { padding: 4px 10px; background: var(--white); color: #050809; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.ended h3 { margin: 26px 0 10px; font-size: 18px; }
+.ended ul { display: grid; gap: 8px; margin-bottom: 12px; }
+.ended > .cut { position: sticky; bottom: 0; flex: none; clip-path: none; margin: 0 -20px; min-height: 60px; }
+.ended li button { position: relative; display: grid; grid-template-columns: 48px minmax(0, 1fr) 24px; gap: 0 14px; width: 100%; min-height: 70px; padding: 9px 14px; border: 0; background: #223036; text-align: left; line-height: 1.45; }
+.ended li button:hover { background: #2b3c43; }
+.ended li .tile, .ended li .avatar { grid-row: 1 / 3; align-self: center; width: 48px; height: 48px; margin: 0; }
+.ended li .tile { border-radius: 14px; }
+.ended li .tile svg { width: 26px; height: 26px; }
+.ended li b { align-self: end; font-size: 17px; }
+.ended li small { grid-column: 2; align-self: start; font-size: 14px; color: var(--mute); }
+.ended li b:only-of-type { grid-column: 2; }
+.ended li button > svg { grid-column: 3; grid-row: 1 / 3; align-self: center; width: 24px; height: 24px; color: var(--point); }
 
 .home { flex: 1; min-height: 0; overflow-y: auto; padding: 36px 24px 32px; display: flex; flex-direction: column; justify-content: space-between; gap: 28px; background: linear-gradient(122deg, #1c3238 38%, #15262b 38% 64%, #0f1b1f 64%); }
 .clock { font-size: 84px; font-weight: 700; line-height: 1; letter-spacing: -0.03em; }
@@ -551,6 +578,8 @@ blockquote + .note { margin-top: 16px; }
 }
 
 @keyframes wipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+@keyframes drop { from { transform: translateY(-110%); } }
+@keyframes nudge { 0%, 14%, 100% { transform: none; } 3%, 9% { transform: translateX(-4px); } 6%, 12% { transform: translateX(4px); } }
 @keyframes rise { from { transform: translateY(100dvh); } }
 @keyframes ping { from { transform: scale(1); opacity: 0.7; } 80%, to { transform: scale(1.75); opacity: 0; } }
 @keyframes voice { from { transform: scaleY(0.15); } to { transform: scaleY(1); } }
@@ -577,6 +606,10 @@ blockquote + .note { margin-top: 16px; }
   .incoming .ring { grid-column: 2; grid-row: 1 / 3; }
   .incoming .later { grid-column: 2; }
   .apps { grid-template-columns: repeat(6, 1fr); }
+  .ended h2 { font-size: 19px; }
+  .ended h3 { margin: 10px 0 6px; }
+  .ended ul { grid-template-columns: 1fr 1fr; }
+  .ended li button { min-height: 60px; padding: 6px 10px; }
   .clock { font-size: 48px; }
   .log { padding: 10px 14px; }
   .speak { padding: 8px 14px; gap: 6px; }
@@ -593,6 +626,9 @@ blockquote + .note { margin-top: 16px; }
   .status, .speak .soft { display: none; }
   .bar { min-height: 44px; }
   #notice button { min-height: 40px; margin: 0 8px 6px; padding-block: 4px; }
+  #notice .sms > span { display: block; }
+  #notice .sms .avatar { width: 32px; height: 32px; }
+  #notice .sms em { padding: 2px 10px; }
   #notice button > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   #notice b { display: inline; margin-right: 8px; }
 }

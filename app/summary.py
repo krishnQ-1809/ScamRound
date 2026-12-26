@@ -67,6 +67,7 @@ def build(game: Game, records: list[CallRecord]) -> Summary:
                 clues=clues,
                 doubted=doubted,
                 slips=find_slips(heard_by_scammer(game, record), game.persona.card),
+                station_says=call.script.dial["official"],
             )
         )
     return Summary(

@@ -20,7 +20,8 @@ export function initial(game, ai = false) {
     search: null, // { query, results } results ว่างคือกำลังค้น
     phase: "ringing", // ringing → talking → ended → between → สายถัดไป หรือ summary
     callIndex: 0,
-    records: game.calls.map(() => ({ messages: [], verdict: null, lost: 0, dials: [], scripted: 0, frozen: 0, next: [], asked: [] })),
+    // dials สายที่โทรออก, asked คนที่ไปปรึกษา, looked แอปที่เปิดดู ทั้งหมดนับแยกแต่ละสาย
+    records: game.calls.map(() => ({ messages: [], verdict: null, lost: 0, dials: [], scripted: 0, frozen: 0, next: [], asked: [], looked: [] })),
     draft: "",
     pending: false,
     error: null,
@@ -51,14 +52,16 @@ const SAID = {
 };
 
 // เรื่องที่เกิดขึ้นจริงแล้วในสายนี้ คนใกล้ตัวจะคุยเรื่องไหนได้ขึ้นกับตรงนี้
-export function happened({ game, records, callIndex, transfer }) {
-  const { messages, dials } = records[callIndex];
+export function happened({ game, records, callIndex, transfer, phase }) {
+  const { messages, dials, looked } = records[callIndex];
   const heard = messages.filter(({ role }) => role === "officer").map(({ text }) => text.replace(REFUSED, " "));
   const asked = (name) => heard.some((text) => SAID[name].test(text));
   // คุยกับคนรับสายแล้วจริง ไม่ใช่แค่โทรติด
   const called = (match) => dials.some(({ number, messages: said }) => match(number) && said.some(({ role }) => role === "player") && said.at(-1).role === "officer");
   const station = game.phone.station?.phone;
   return {
+    // คุยเพลินในสายแรก ยังไม่เปิดดูอะไรเลย คนใกล้ตัวจะทักมาให้รู้ว่าเปิดมือถือระหว่างสายได้
+    busy: callIndex === 0 && phase === "talking" && messages.length >= 5 && !looked.length && !dials.length,
     talked: messages.length >= 3, // เขาเปิดสาย เราพูด เขาตอบ
     accused: asked("accused"),
     money: Boolean(transfer) || asked("money"),
@@ -73,7 +76,7 @@ export function happened({ game, records, callIndex, transfer }) {
 export function openBeats(state, name) {
   const friend = state.game.phone.friends?.[name];
   if (!friend || state.typing[name]) return [];
-  const done = state.chats[name] ?? [];
+  const done = (state.chats[name] ?? []).filter(({ id }) => id !== "busy"); // แค่ทักมา ยังไม่รู้เรื่อง
   const last = done.at(-1);
   const now = happened(state);
   const isDone = (id) => done.some((beat) => beat.id === id);
@@ -105,13 +108,35 @@ export function friendFirst(state) {
   return null;
 }
 
+// สิ่งที่ผู้เล่นใช้เช็กในสายนั้น นอกจากฟังเขาพูด
+export function checks({ dials, looked, asked }, station) {
+  return {
+    station: dials.some(({ number, messages }) => number === station && messages.some(({ role }) => role === "player")),
+    case: looked.includes("case"),
+    searched: looked.includes("searched"),
+    friends: asked,
+  };
+}
+export const hasChecked = (record, station) => {
+  const { friends, ...rest } = checks(record, station);
+  return friends.length > 0 || Object.values(rest).some(Boolean);
+};
+
+// สิ่งที่จะได้รู้ถ้าโทรถามสถานี คืน [อะไร, [เพราะอะไร], ดีไหม] หรือ null ถ้าโทรแล้ว
+export function missed(record, { station_says }, { station, case: report }) {
+  if (checks(record, station.phone).station || record.next.includes("station")) return null;
+  const answer = `ถ้าโทรถามสถานี เขาจะบอกว่า "${station_says}"`;
+  return hasChecked(record, station.phone)
+    ? ["คุณยังไม่ได้โทรถามสถานี", [answer], "care"]
+    : ["คุณตัดสินจากที่ฟังอย่างเดียว", [answer, `ส่วนแอปแจ้งความขึ้นว่า "${report.status}"`], "care"];
+}
+
 // สิ่งที่ทำหลังตัดสิน เทียบกับเฉลย คืน [ทำอะไร, เพราะอะไร, ดีไหม] ดีไหมคือ good / care / bad
-export function afterCall({ lost, frozen, next, dials = [] }, kind, leaked, station) {
+export function afterCall({ lost, frozen, next }, kind, leaked) {
   const did = (name) => next.includes(name);
   const list = [];
   if (kind === "real") {
     if (did("block")) list.push(["คุณบล็อกเบอร์ตำรวจจริง", "เขาจะโทรมาเรื่องคดีไม่ได้ ถ้าไม่แน่ใจให้โทรถามสถานีก่อนบล็อก", "bad"]);
-    if (!did("station") && !dials.some(({ number, messages }) => number === station && messages.length)) list.push(["ควรโทรยืนยันกับสถานี", "จดเรื่องที่เขานัดไว้ แล้วถามจากเบอร์ที่หาเอง จะได้ไม่พลาดเรื่องคดี", "care"]);
   } else {
     list.push(did("block")
       ? ["คุณบล็อกเบอร์ไว้", "เบอร์นี้โทรมาอีกไม่ได้ แต่เขาเปลี่ยนเบอร์ได้ คราวหน้าก็ยังต้องเช็ก", "good"]
@@ -169,6 +194,10 @@ function updateDial(state, change) {
   }));
 }
 
+// จดว่าเปิดดูอะไรแล้วในสายนี้
+const look = (state, name) => updateRecord(state, ({ looked }) => ({ looked: looked.includes(name) ? looked : [...looked, name] }));
+const CALLING = ["phone", "incoming", "dial", "past", "ended"]; // หน้าของสาย ไม่ใช่แอปที่เปิดดู
+
 export function reduce(state, action) {
   switch (action.type) {
     case "resume": // จบช่วงคั่น สายถัดไปเข้า
@@ -186,13 +215,18 @@ export function reduce(state, action) {
     }
 
     case "open":
-      return { ...state, screen: action.screen === "phone" && state.dial ? "dial" : action.screen };
+      return {
+        ...state,
+        screen: action.screen === "phone" && state.dial ? "dial" : action.screen,
+        records: CALLING.includes(action.screen) ? state.records : look(state, action.screen),
+      };
 
     case "read":
       return {
         ...state,
         screen: "thread",
         thread: action.sender,
+        records: look(state, "messages"),
         ...withInbox(state.inbox.map((sms) => (sms.sender === action.sender ? { ...sms, fresh: false } : sms))),
       };
 
@@ -261,7 +295,7 @@ export function reduce(state, action) {
     }
 
     case "search":
-      return { ...state, search: { query: action.query, results: null } };
+      return { ...state, search: { query: action.query, results: null }, records: look(state, "searched") };
 
     case "searched":
       return state.search?.query === action.query ? { ...state, search: { query: action.query, results: action.results } } : state;
@@ -290,7 +324,7 @@ export function reduce(state, action) {
 
     case "hangup":
       if (state.phase !== "talking") return state;
-      return { ...state, phase: "ended", pending: false, draft: "", error: null, screen: "phone", thing: null, deciding: true };
+      return { ...state, phase: "ended", pending: false, draft: "", error: null, screen: "ended", thing: null };
 
     case "transfer": {
       if (!canPay(state)) return state;
@@ -360,13 +394,13 @@ export function reduce(state, action) {
     }
 
     case "dialEnd": // กลับไปสายเดิม
-      return state.dial ? { ...state, dial: null, screen: "phone" } : state;
+      return state.dial ? { ...state, dial: null, screen: state.phase === "ended" ? "ended" : "phone" } : state;
 
     case "decide":
       return state.phase === "ended" ? { ...state, thing: null, dial: null, deciding: true } : state;
 
     case "check":
-      return { ...state, deciding: false, screen: "home" };
+      return { ...state, deciding: false, screen: "ended" };
 
     case "verdict": {
       if (state.phase !== "ended" || state.settling) return state;

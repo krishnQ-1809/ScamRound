@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { afterCall, canDial, canPay, clock, dialMessages, dialedBefore, friendFirst, happened, initial, openBeats, reduce } from "../app/static/state.js";
+import { afterCall, canDial, canPay, checks, clock, dialMessages, dialedBefore, friendFirst, happened, hasChecked, initial, missed, openBeats, reduce } from "../app/static/state.js";
 
 const game = (calls = 1) => ({
   game_id: "g",
@@ -122,13 +122,15 @@ test("the phone starts on the incoming call and other apps can be opened first",
   assert.equal(run(s, { type: "open", screen: "bank" }).phase, "ringing");
 });
 
-test("hanging up asks for a verdict, and the player may check the phone first", () => {
+test("hanging up shows what can be checked, and the verdict waits until asked for", () => {
   let s = run(talking(), { type: "hangup" });
+  assert.equal(s.deciding, false);
+  assert.equal(s.screen, "ended");
+  s = run(s, { type: "open", screen: "case" }, { type: "decide" });
   assert.equal(s.deciding, true);
   s = run(s, { type: "check" });
   assert.equal(s.deciding, false);
-  assert.equal(s.screen, "home");
-  assert.equal(run(s, { type: "decide" }).deciding, true);
+  assert.equal(s.screen, "ended");
 });
 
 test("the last reply stays readable before the verdict question", () => {
@@ -281,7 +283,7 @@ test("after the verdict the player chooses what to do, and quick reports freeze 
 
 test("advice after a call fits what happened", () => {
   const what = (extra, kind, leaked = false) => afterCall({ lost: 0, frozen: 0, next: [], ...extra }, kind, leaked).map(([title]) => title).join("|");
-  assert.match(what({ next: ["block"] }, "real"), /บล็อกเบอร์ตำรวจจริง.*ควรโทรยืนยัน/);
+  assert.match(what({ next: ["block"] }, "real"), /บล็อกเบอร์ตำรวจจริง/);
   assert.deepEqual(afterCall({ lost: 0, frozen: 0, next: [], dials: [{ number: "S", messages: [{}] }] }, "real", false, "S"), []); // โทรถามไปแล้วระหว่างสาย
   assert.match(what({ lost: 300 }, "fake"), /ควรบล็อก.*เงินออกไปแล้ว/);
   assert.match(what({ lost: 300, frozen: 150, next: ["bank"] }, "fake"), /อายัดไว้ได้ 150/);
@@ -291,7 +293,7 @@ test("advice after a call fits what happened", () => {
   const tones = (extra, kind) => afterCall({ lost: 0, frozen: 0, next: [], ...extra }, kind, false).map(([, , tone]) => tone);
   assert.deepEqual(tones({ next: ["block", "report", "station"] }, "fake"), ["good", "good", "good"]);
   assert.deepEqual(tones({ lost: 300 }, "fake"), ["care", "bad"]);
-  assert.deepEqual(tones({ next: ["block"] }, "real"), ["bad", "care"]);
+  assert.deepEqual(tones({ next: ["block"] }, "real"), ["bad"]);
 });
 
 const beat = (id, when, after = "", say = id) => ({ id, when, after, say, reply: ["ตอบ"] });
@@ -401,4 +403,33 @@ test("messages keep the time of the call they came in", () => {
   let s = run(talking(2), sms("หนึ่ง"), { type: "hangup" }, { type: "verdict", verdict: "fake" }, { type: "settle", next: [] });
   s = run(s, { type: "resume" }, { type: "answer" }, sms("สอง"));
   assert.deepEqual(s.inbox.slice(0, 2).map(({ time }) => time), ["วันนี้ 19:26", "วันนี้ 18:42"]);
+});
+
+test("someone close asks who is on the line, only if the player never looked away from the first call", () => {
+  const known = withFriends(2);
+  known.game.phone.friends.แม่.beats.unshift(beat("busy", "busy", "", ""));
+  const twice = [...hear("ครับ"), ...hear("ครับผม")];
+  assert.equal(friendFirst(run(known, ...hear("ครับ"))), null);
+  let s = run(known, ...twice);
+  assert.deepEqual(friendFirst(s), { name: "แม่", id: "busy" });
+  assert.equal(friendFirst(run(known, { type: "open", screen: "bank" }, { type: "open", screen: "phone" }, ...twice)), null);
+  s = run(s, ask("busy"), answered("คุยกับใครอยู่"));
+  assert.equal(friendFirst(s), null);
+  assert.deepEqual(ids(s), ["call"]); // ตอบแม่ด้วยการเล่าว่ามีคนโทรมา
+  assert.deepEqual(s.records[0].asked, []); // แม่ทักมา ไม่ใช่เราไปปรึกษา
+});
+
+test("the summary tells what a call to the station would have revealed", () => {
+  const known = withFriends(2);
+  const phone = { station: { phone: "S" }, case: { status: "รอนัด" } };
+  const truth = { station_says: "ไม่มีชื่อนี้ค่ะ" };
+  const about = (s) => missed(s.records[0], truth, phone);
+  assert.deepEqual(about(known)[1].length, 2);
+  assert.match(about(known)[1][0], /ไม่มีชื่อนี้ค่ะ/);
+  assert.equal(hasChecked(known.records[0], "S"), false);
+  const looked = run(known, { type: "open", screen: "case" });
+  assert.deepEqual([hasChecked(looked.records[0], "S"), about(looked)[1].length], [true, 1]);
+  const dialed = run(known, { type: "dial", number: "S" }, { type: "dialReplied", callIndex: 0, count: 1, reply: { text: "สวัสดีค่ะ" } });
+  assert.equal(checks(dialed.records[0], "S").station, false); // โทรติดแต่ยังไม่ได้ถาม
+  assert.equal(about(run(dialed, { type: "dialDraft", text: "มีชื่อนี้ไหม" }, { type: "dialSend" })), null);
 });

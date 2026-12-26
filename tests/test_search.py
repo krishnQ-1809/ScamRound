@@ -100,11 +100,13 @@ def test_every_character_has_someone_to_ask():
         for friend in person.friends.values():  # คำตอบส่งไปหน้าเว็บตั้งแต่ต้น จึงต้องไม่รู้ว่าสายไหนปลอม
             beats = {beat.id: beat for beat in friend.beats}
             assert len(beats) == len(friend.beats)
-            assert {"call", "call_1", "call_2", "again", "paid"} <= set(beats)
+            assert {"call", "call_1", "call_2", "again", "paid"} <= set(beats) and friend.hint
             for beat in friend.beats:
                 assert beat.reply and all(beat.reply)
                 assert bool(beat.when) != bool(beat.after)  # เกิดจากเรื่องในสาย หรือเป็นคำตอบของจังหวะก่อน
                 assert not beat.after or (beat.after in beats and beat.say)
-                assert beat.say or beat.when == "paid"
+                assert beat.say or beat.when in ("paid", "busy")
+        assert sum("busy" in {beat.id for beat in friend.beats} for friend in person.friends.values()) == 1  # ทักมาคนเดียวพอ
+        assert person.pause and "ปลอม" not in person.pause
     assert {friend.careful for person in PERSONAS.values() for friend in person.friends.values()} == {True, False}
     assert "careful" in json.dumps(client.post("/api/game", json={"character": "manee"}).json())

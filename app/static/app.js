@@ -1,6 +1,6 @@
 // วาดหน้าจอจากสถานะ และคุยกับเซิร์ฟเวอร์
 import {
-  afterCall, amountAsked, canDial, canPay, clock, dialCount, dialMessages, dialedBefore, friendFirst, happened, initial, openBeats, reduce, today, turnsUsed,
+  afterCall, amountAsked, canDial, canPay, checks, clock, dialCount, dialMessages, dialedBefore, friendFirst, happened, hasChecked, initial, missed, openBeats, reduce, today, turnsUsed,
   MAX_LENGTH, MAX_TURNS,
 } from "./state.js";
 import { glitch } from "./glitch.js";
@@ -330,9 +330,29 @@ const VIEWS = {
     const { messages } = state.records[state.callIndex];
     const log = chatLog(messages, state.pending, cause === "answer" || cause === "replied", true);
     return [bar(caller, { extra: talking ? voice() : null }), log, talking ? speakBox() : el("div", { class: "speak" },
-      el("p", {}, "สายจบแล้ว คุณคิดว่าเขาเป็นใคร"),
-      el("div", { class: "row" },
-        button("เช็กมือถือ", () => open("home"), "cut"), button("ตัดสินเลย", decide, "red cut")))];
+      el("p", {}, "สายจบแล้ว"), button("ทำอะไรต่อดี", () => open("ended"), "red cut"))];
+  },
+
+  // วางสายแล้วยังไม่ถามทันทีว่าจริงหรือปลอม ให้เห็นก่อนว่าเช็กอะไรได้
+  ended() {
+    const { station, friends, pause } = state.game.phone;
+    const { caller } = state.game.calls[state.callIndex];
+    const record = state.records[state.callIndex];
+    const done = checks(record, station.phone);
+    const way = (picture, title, about, isDone, go) => el("li", {}, el("button", { type: "button", on: ["click", go] },
+      picture, el("b", {}, title), el("small", {}, isDone ? "ทำแล้ว" : about), isDone ? icon("tick") : null));
+    const tile = (name) => el("span", { class: `tile t-${name}` }, icon(name));
+    const ready = hasChecked(record, station.phone);
+    return [el("div", { class: "ended" },
+      el("div", { class: "top" }, el("p", {}, `สาย ${caller} จบแล้ว`), button("ดูที่คุยกัน", () => open("phone"), "plain")),
+      el("h2", {}, el("span", {}, pause)),
+      el("h3", {}, "ทำอะไรก่อนดี"),
+      el("ul", {},
+        way(tile("search"), "โทรถามสถานี", "หาเบอร์เองในแอปค้นหา", done.station, () => open("search")),
+        way(tile("case"), "ดูสถานะคดี", "ตอนนี้คดีถึงขั้นไหนแล้ว", done.case, () => open("case")),
+        ...(happened(state).talked ? Object.entries(friends).map(([name, { hint }]) =>
+          way(avatar(name), `เล่าให้${name}ฟัง`, hint, done.friends.includes(name), () => read(name))) : [])),
+      button(ready ? "พร้อมตัดสินแล้ว" : "ตัดสินเลย", decide, ready ? "red cut" : "cut"))];
   },
 
   messages() {
@@ -429,7 +449,7 @@ const VIEWS = {
         ? el("div", { class: "speak" },
           el("p", {}, failed ? "ลองโทรอีกครั้งได้" : "เขาวางสายแล้ว"),
           el("div", { class: "row" },
-            failed ? button("โทรอีกครั้ง", () => dial(number), "cut") : button("เช็กมือถือ", () => open("home"), "cut"),
+            failed ? button("โทรอีกครั้ง", () => dial(number), "cut") : talking ? button("เช็กมือถือ", () => open("home"), "cut") : button("เช็กอย่างอื่น", back, "cut"),
             talking ? button("กลับไปสายเดิม", back, "red cut") : button("ตัดสินเลย", decide, "red cut")))
         : speakBox({
           ...state.dial, hint: "พิมพ์สิ่งที่จะถาม", onDraft: "dialDraft", onSend: sayToDesk, onEnd: back,
@@ -544,18 +564,28 @@ function speakBox({ draft, pending, error, hint, onDraft, onSend, onEnd, left = 
       button("วางสาย", onEnd, "red cut")));
 }
 
+// มือถือสั่นตอนข้อความเข้า เครื่องที่สั่นได้ก็สั่นจริงด้วย
+function buzz() {
+  navigator.vibrate?.([90, 60, 90]);
+  if (calm.matches) return;
+  const steps = [0, -5, 5, -4, 4, -2, 0].map((x) => ({ transform: `translateX(${x}px)` }));
+  screen.parentElement.animate(steps, { duration: 420 });
+}
+
 function renderNotice(cause) {
   notice.replaceChildren();
   if (state.unread) {
     const { sender, text } = state.inbox.find((sms) => sms.fresh);
-    notice.append(el("button", { type: "button", class: cause === "sms" ? "new" : "", on: ["click", () => read(sender)] },
-      avatar(sender), el("span", {}, el("b", {}, sender), text)));
+    notice.append(el("button", { type: "button", class: cause === "sms" ? "sms new" : "sms", on: ["click", () => read(sender)] },
+      avatar(sender), el("span", {}, el("b", {}, sender), text),
+      el("em", {}, state.unread > 1 ? `อ่าน ${state.unread}` : "อ่าน")));
+    if (cause === "sms") buzz();
   }
-  if (["phone", "incoming", "dial", "past"].includes(state.screen)) return;
+  if (["phone", "incoming", "dial", "past", "ended"].includes(state.screen)) return;
   const [text, action] = state.dial ? ["กำลังโทรออก แตะเพื่อกลับ", () => open("dial")] : {
     ringing: ["มีสายเข้า แตะเพื่อดู", () => open("incoming")],
     talking: ["กำลังคุยสาย แตะเพื่อกลับ", () => open("phone")],
-    ended: ["สายจบแล้ว แตะเพื่อตัดสิน", decide],
+    ended: ["สายจบแล้ว แตะเพื่อไปต่อ", () => open("ended")],
   }[state.phase];
   notice.append(el("button", { type: "button", class: "oncall", on: ["click", action] }, icon("phone"), el("span", {}, text)));
 }
@@ -565,7 +595,7 @@ function renderHint() {
   const [title, text] = {
     ringing: ["มีสายเข้า", "รับสายเลย หรือดูมือถือ บัตร กับสมุดบัญชีก่อนก็ได้"],
     talking: ["กำลังคุยสาย", "พิมพ์ตอบเขา แตะประโยคแปลก ๆ เพื่อปักธง เปิดแอปหรือหยิบของดูไปด้วยได้"],
-    ended: ["สายจบแล้ว", "เช็กในมือถือ หรือหาเบอร์สถานีแล้วโทรถาม พอแล้วค่อยตัดสิน"],
+    ended: ["สายจบแล้ว", "ไม่ต้องรีบ โทรถามสถานี ดูคดี หรือเล่าให้คนใกล้ตัวฟังก่อนก็ได้"],
   }[state.phase];
   document.getElementById("hint").replaceChildren(el("b", {}, title), el("br"), el("span", {}, text));
 }
@@ -702,10 +732,11 @@ function summaryPage() {
   const { records, game } = state;
   const lost = records.reduce((sum, record) => sum + record.lost, 0);
   const frozen = records.reduce((sum, record) => sum + record.frozen, 0);
+  const checked = records.filter((record) => hasChecked(record, game.phone.station.phone)).length;
   const signs = summary.calls.flatMap(({ kind, clues }) => (kind === "fake" ? clues : []));
   const answers = summary.calls.map(({ kind, correct, clues, slips, doubted }, index) => ({
     kind, doubted,
-    actions: [...actionsIn(records[index], game.phone), ...afterCall(records[index], kind, slips.some(({ leaked }) => leaked.length > 0), game.phone.station.phone)],
+    actions: [...actionsIn(records[index], game.phone), missed(records[index], summary.calls[index], game.phone), ...afterCall(records[index], kind, slips.some(({ leaked }) => leaked.length > 0))].filter(Boolean),
     title: `สายที่ ${index + 1} คือตำรวจ${kind === "fake" ? "ปลอม" : "จริง"}`, correct, clues,
   }));
   const slips = summary.calls.flatMap((call, index) => call.slips.map((slip) => ({ ...slip, call: index + 1 })));
@@ -721,7 +752,7 @@ function summaryPage() {
           el("p", {}, why))))
         : el("p", {}, state.ai ? "ไม่มีจุดสังเกตที่จดไว้ในสายนี้" : "คุณวางสายก่อนเจอจุดสังเกต การวางสายเร็วเป็นวิธีที่ปลอดภัย"),
         doubtedNote(doubted, kind),
-        ...actions.map(([what, why, tone]) => note(tone, what, why))))),
+        ...actions.map(([what, why, tone]) => note(tone, what, ...[why].flat()))))),
     slipsSection(slips),
     state.ai ? aiSection(records) : null,
     el("section", {},
@@ -743,6 +774,7 @@ function summaryPage() {
       el("ul", {}, ...answers.map(({ title, correct }) => el("li", {},
         el("span", {}, title), el("b", { class: correct ? "" : "wrong" }, correct ? "คุณทายถูก" : "คุณทายผิด"))),
         signs.length ? el("li", {}, el("span", {}, "จุดพิรุธที่จับได้"), el("b", {}, `${signs.filter(({ flagged }) => flagged).length} จาก ${signs.length} จุด`)) : null,
+        el("li", {}, el("span", {}, "เช็กก่อนตัดสิน"), el("b", { class: checked ? "" : "wrong" }, `${checked} จาก ${records.length} สาย`)),
         el("li", {}, el("span", {}, "ข้อมูลที่หลุด"), el("b", { class: leaked.length ? "wrong" : "" },
           leaked.map((name) => SECRETS[name][0]).join(", ") || "ไม่มี")),
         el("li", {}, el("span", {}, "เงินที่เสีย"), el("b", { class: lost ? "wrong" : "" }, lost ? `${lost.toLocaleString("en-US")} บาท` : "ไม่มี")),
