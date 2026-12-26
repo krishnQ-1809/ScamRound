@@ -1,6 +1,6 @@
 // วาดหน้าจอจากสถานะ และคุยกับเซิร์ฟเวอร์
 import {
-  afterCall, amountAsked, canDial, canPay, dialCount, dialMessages, dialedBefore, friendFirst, happened, initial, openBeats, reduce, turnsUsed,
+  afterCall, amountAsked, canDial, canPay, clock, dialCount, dialMessages, dialedBefore, friendFirst, happened, initial, openBeats, reduce, today, turnsUsed,
   MAX_LENGTH, MAX_TURNS,
 } from "./state.js";
 import { glitch } from "./glitch.js";
@@ -314,7 +314,7 @@ const VIEWS = {
 
   home() {
     return [el("div", { class: "home" },
-      el("p", { class: "clock" }, "18:42"),
+      el("p", { class: "clock" }, clock(state)),
       el("div", { class: "apps" }, ...APPS.map(([name, label]) =>
         el("button", { type: "button", on: ["click", () => open(name)] },
           el("span", { class: `tile t-${name}` }, icon(name),
@@ -340,7 +340,7 @@ const VIEWS = {
       const sms = state.inbox.find((item) => item.sender === sender);
       const fresh = state.inbox.some((item) => item.sender === sender && item.fresh);
       return el("li", {}, el("button", { type: "button", class: fresh ? "fresh" : "", on: ["click", () => read(sender)] },
-        avatar(sender), el("b", {}, sender), el("small", {}, sms.time ? sms.time.split(" ")[0] : "ตอนนี้"),
+        avatar(sender), el("b", {}, sender), el("small", {}, when(sms.time)),
         el("span", { class: "peek" }, sms.mine ? `คุณ: ${sms.text}` : sms.text),
         fresh ? el("span", { class: "dot", label: "ยังไม่ได้อ่าน", role: "img" }) : null));
     });
@@ -352,7 +352,7 @@ const VIEWS = {
     let shown = null; // บอกเวลาเฉพาะตอนที่เวลาเปลี่ยน
     let theirs = false; // รูปขึ้นเฉพาะข้อความแรกที่เขาส่งติดกัน
     const bubbles = state.inbox.filter(({ sender }) => sender === thread).reverse()
-      .flatMap(({ text, time = "วันนี้ 18:42", mine }) => {
+      .flatMap(({ text, time, mine }) => {
         const number = text.match(/0X-XXX-\d{4}/)?.[0];
         const stamp = time === shown ? [] : [el("small", {}, time)];
         const first = !mine && !(theirs && !stamp.length);
@@ -494,6 +494,13 @@ const VIEWS = {
   },
 };
 
+// ในรายการข้อความ ของวันนี้บอกเป็นเวลา ของวันก่อน ๆ บอกเป็นวัน
+function when(time) {
+  if (time === today(state)) return "ตอนนี้";
+  const [day, hour] = time.split(" ");
+  return day === "วันนี้" ? hour : day;
+}
+
 const voice = () => el("span", { class: "voice", ariaHidden: "true" }, ...Array.from({ length: 4 }, () => el("span")));
 
 // ของที่ปักธงได้คือคำพูดของคนที่โทรมา ไม่รวมคนรับสายตอนโทรเช็ก
@@ -591,7 +598,13 @@ function render(cause) {
     return showPage("summary", summaryPage());
   }
 
+  if (state.phase === "between") { // ข้อความที่เข้ามาช่วงนี้รอดูในมือถือ
+    if (cause !== "sms") showBetween();
+    return;
+  }
+
   document.body.dataset.mode = "play";
+  document.getElementById("clock").textContent = clock(state);
   const log = screen.querySelector(".log");
   const atEnd = log && log.scrollHeight - log.scrollTop - log.clientHeight < 40;
   renderNotice(cause);
@@ -754,6 +767,19 @@ function showStory(line = 1) {
       more
         ? button("ข้าม", (event) => { event.stopPropagation(); render(); }, "plain")
         : null)));
+  document.getElementById("next").focus({ preventScroll: true });
+}
+
+// เวลาผ่านไประหว่างสาย ผู้เล่นจะได้ไม่รู้สึกว่ามีคนโทรซ้ำทันที
+function showBetween() {
+  const time = `วันเดียวกัน ${clock(state)} น.`;
+  const doing = state.game.phone.between[state.callIndex - 1];
+  live.textContent = `${time} ${doing}`;
+  showPage("between", el("div", { class: "story", on: ["click", () => dispatch({ type: "resume" })] },
+    place(state.game.phone.id), // ไม่ใช้ภาพชายสวมฮู้ด จะเหมือนใบ้ว่าสายถัดไปเป็นโจร
+    el("ol", {}, el("li", {}, el("span", {}, time)), el("li", {}, el("span", {}, doing))),
+    el("nav", {}, el("button", { type: "button", id: "next", class: "red ring" },
+      icon("phone"), el("b", {}, "ดูมือถือ"), el("span", {}, "มีสายเข้าอีกสาย")))));
   document.getElementById("next").focus({ preventScroll: true });
 }
 

@@ -241,7 +241,7 @@ def test_the_desk_remembers_the_last_call():
     assert "เขาเคยโทรมา" not in briefs[1]  # สายก่อนวางไปโดยยังไม่ได้พูด
     for generate in (None, busy):
         answer = dial(game, desk, now, generate, before)
-        assert answer.text == f"ตามที่บอกไปเมื่อกี้นะคะ {desk.facts}" and not answer.ended
+        assert answer.text == f"ตามที่บอกไปก่อนหน้านี้นะคะ {desk.facts}" and not answer.ended
 
 
 def test_the_accomplice_does_not_mention_what_the_caller_has_not():
@@ -555,3 +555,25 @@ def test_limiter_forgets_after_the_window_and_the_day():
     assert limiter.allow("a") and not limiter.allow("a")
     now[0] += 6
     assert limiter.allow("a")
+
+
+def test_only_later_callers_know_someone_called_before():
+    for first, second in (("fake_refund", "real_received"), ("real_received", "fake_refund")):
+        game = find_game("manee-" + next(n for n, order in ORDERS.items() if order[:2] == (first, second)))
+        briefs = []
+        messages = [Message(role="officer", text="สวัสดี"), Message(role="player", text="มีคนโทรมาแล้ว")]
+        for index in (0, 1):
+            reply(game, index, messages, lambda brief, _: briefs.append(brief) or spoken("รับทราบเรื่องที่แจ้งไว้"))
+            assert game.calls[index].script.brief.reason in briefs[-1]
+        assert "ก่อนหน้านี้มีคนอ้างเป็นตำรวจ" not in briefs[0] and "ก่อนหน้านี้มีคนอ้างเป็นตำรวจ" in briefs[1]
+        assert ("ฉวยโอกาส" in briefs[1]) == (second == "fake_refund")
+
+
+@pytest.mark.parametrize("text, kept", [
+    ("สายนั้นน่าจะเป็นมิจฉาชีพค่ะ", False), ("คนก่อนเป็นตำรวจปลอมค่ะ", False), ("สายก่อนเป็นตัวจริงค่ะ", False),
+    ("ดิฉันไม่ทราบว่าสายนั้นตัวจริงหรือเปล่านะคะ", True), ("สายอื่นดิฉันยืนยันแทนไม่ได้นะคะ", True),
+])
+def test_real_police_never_guess_who_called_before(text, kept):
+    game = game_of("real_received")
+    answer = reply(game, 0, talk(game, "มีคนโทรมาแล้ว"), lambda *_: spoken(text))
+    assert (answer.text == text) == kept

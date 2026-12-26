@@ -6,7 +6,7 @@ import pytest
 
 from app.games import CALLS, OFFICERS, ORDERS, PERSONAS, SCRIPTS, find_game
 from app.models import Message
-from app.officer import find_desk, reply
+from app.officer import CALLED_BEFORE, dial, find_desk, reply
 
 STATIC = Path(__file__).parent.parent / "app/static"
 FACES = (STATIC / "faces.svg").read_text(encoding="utf-8")
@@ -186,3 +186,55 @@ def test_svg_files_carry_their_own_colors():
         assert "<style" not in file.read_text(encoding="utf-8"), file.name
     for symbol in re.findall(r"<symbol [^>]+>", (STATIC / "icons.svg").read_text(encoding="utf-8")):
         assert 'fill="none" stroke="currentColor"' in symbol
+
+
+def game_with(*wanted: str):
+    number = next(n for n, order in ORDERS.items() if order[: len(wanted)] == wanted)
+    return find_game(f"manee-{number}")
+
+
+def said(*texts: str) -> list[Message]:
+    return [Message(role="officer" if n % 2 == 0 else "player", text=text) for n, text in enumerate(texts)]
+
+
+def test_the_case_is_received_before_the_appointment():
+    both = [order for order in ORDERS.values() if {"real_received", "real_appointment"} <= set(order)]
+    assert len(ORDERS) == 54 and len(both) == 18
+    assert all(order.index("real_received") < order.index("real_appointment") for order in both)
+
+
+@pytest.mark.parametrize("person", PERSONAS.values(), ids=PERSONAS)
+def test_something_happens_between_the_calls(person):
+    assert len(person.between) == CALLS - 1 and all(person.between)
+
+
+@pytest.mark.parametrize("text, yes", [
+    ("มีคนโทรมาแล้ว", True), ("เมื่อกี้ตำรวจโทรมาแล้วนะ", True), ("โทรมาอีกแล้วเหรอ", True), ("สถานีเพิ่งโทรมาเมื่อกี้", True),
+    ("ตำรวจจริงเขาไม่โทรมาหรอก", False), ("โทรมาเรื่องอะไรคะ", False), ("เดี๋ยวโทรกลับนะ", False),
+])
+def test_player_says_someone_already_called(text, yes):
+    assert bool(CALLED_BEFORE.search(text)) == yes
+
+
+@pytest.mark.parametrize("first, second", [
+    ("fake_refund", "real_received"), ("real_received", "real_appointment"), ("real_received", "fake_refund"),
+    ("fake_refund", "fake_laundering"), ("fake_refund", "fake_callback"),
+])
+def test_script_answers_about_the_earlier_call_once(first, second):
+    game = game_with(first, second)
+    script = game.calls[1].script
+    messages = said(script.opener, "มีคนโทรมาแล้ว")
+    answer = reply(game, 1, messages).text
+    assert answer.startswith(script.earlier) and script.fallback[0] in answer
+    assert ("แอบอ้าง" in script.earlier) == (script.kind == "fake")
+    assert script.earlier not in reply(game, 1, [*messages, *said(answer, "มีคนโทรมาแล้วจริง ๆ")]).text
+    assert script.earlier not in reply(game, 0, messages).text  # สายแรกยังไม่มีใครโทรมาก่อน
+
+
+def test_station_still_knows_the_real_officer_from_an_earlier_call():
+    game = game_with("real_received", "fake_refund")
+    desk = find_desk(game, 1, game.persona.station.phone)
+    name = game.calls[0].script.officer[-4:]
+    ask = lambda text: dial(game, desk, said("สวัสดีค่ะ", text)).text
+    assert "อยู่ที่นี่จริง" in ask(f"มีคนชื่อ{name}ไหม")
+    assert "ไม่มีเจ้าหน้าที่ชื่อ" in ask("มีคนนี้ไหม")

@@ -3,7 +3,7 @@
 import logging
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 
 import httpx
@@ -29,8 +29,8 @@ MAX_AI_LENGTH = 300
 # คำที่หลุดออกมาแล้วเกมเสีย ไม่ว่าฝ่ายไหนพูด
 BROKEN = re.compile(
     r"https?:|www\.|\.(?:com|net|org|th)\b|0X-|[*#\[\]{}<>]|\bAI\b|เอไอ|ปัญญาประดิษฐ์|โมเดลภาษา|prompt"
-    r"|ในเกม|เกมนี้|ใบบท|บทบาท|ตัวละคร|ผู้เล่น|เรื่องแต่ง|นักแสดง|ตัวปลอม|ตำรวจปลอม"
-    r"|(?:ผม|ดิฉัน|ฉัน|เรา)\s*(?:คือ|เป็น)\s*(?:มิจฉาชีพ|โจร|คนร้าย|สแกมเมอร์)|แอดไลน์|ติดตั้งแอป",
+    r"|ในเกม|เกมนี้|ใบบท|บทบาท|ตัวละคร|ผู้เล่น|เรื่องแต่ง|นักแสดง"
+    r"|(?:ผม|ดิฉัน|ฉัน|เรา)\s*(?:คือ|เป็น)\s*(?:มิจฉาชีพ|โจร|คนร้าย|สแกมเมอร์|ตัวปลอม|ตำรวจปลอม)|แอดไลน์|ติดตั้งแอป",
     re.IGNORECASE,
 )
 # ตัวจริงห้ามขอเรื่องพวกนี้ ไม่งั้นเฉลยจะผิด แต่พูดว่าไม่ต้องให้ได้
@@ -52,6 +52,13 @@ RANK = re.compile(r"^(?:ร้อย|พัน|สิบ|จ่าสิบ|ด�
 # คนรับสายพูดเหมือนเป็นคนที่โทรหาผู้เล่นเอง
 AS_CALLER = re.compile(r"ฉัน(?:เอง|คือคน|เป็นคน|เป็นผู้)?\s*(?:กำลัง|ได้|จะ|เพิ่ง|ก็)*\s*(?:ดูแล|รับผิดชอบ|โทรหา|โทรไปหา|ทำคดี)")
 CLAIMS_SMS = re.compile(r"(?<!ต้อง)(?<!อย่า)(?<!ไม่ได้)ส่ง\S{0,20}(?:SMS|เอสเอ็มเอส|ข้อความ|รหัส|รายละเอียด)|(?:SMS|เอสเอ็มเอส|ข้อความ|รหัส)\S{0,15}ส่งไป", re.IGNORECASE)
+# ผู้เล่นบอกว่ามีคนโทรมาก่อนแล้ว
+CALLED_BEFORE = re.compile(
+    r"มีคนโทร|(?:ตำรวจ|เจ้าหน้าที่|สถานี|อีกคน|คนก่อน|เมื่อกี้|ก่อนหน้า|สายก่อน|สายแรก)\S*\s?\S*(?<!ไม่)โทร\S*(?:มา|หา)"
+    r"|โทรมา\S{0,8}(?:แล้ว|ก่อนหน้า|อีก|รอบ)"
+)
+# ตัวจริงไม่รู้ว่าสายก่อนเป็นใคร เดาผิดแล้วผู้เล่นจะตัดสินผิดตาม
+GUESS = re.compile(r"(?:สาย|คน)(?:นั้น|ก่อน|แรก|เมื่อกี้|ที่แล้ว)\S{0,20}?(?:ปลอม|มิจฉาชีพ|แอบอ้าง|โจร|ตัวจริง|ของจริง)(?!\S{0,6}(?:หรือ|ไหม|มั้ย))")
 PHONE = re.compile(r"0[\dxX](?:[- ]?[\dxX]){6,8}(?![\dxX])")  # เบอร์ที่ AI แต่งเอง เช่น 02-xxx-xxxx
 ALIKE = 0.85  # เหมือนกันเกินนี้ถือว่าพูดซ้ำ
 REPEATED = "ซ้ำกับที่พูดไปแล้ว ให้พูดเรื่องใหม่หรือพูดด้วยคำอื่น"
@@ -222,9 +229,18 @@ def reply(
 ) -> Reply:
     """generate ว่างคือผู้เล่นเลือกคุยตามบท"""
     script = game.calls[call_index].script
+
+    def by_script(step: int) -> Reply:
+        """ตอบตามบท ถ้าเขาเพิ่งบอกว่ามีคนโทรมาแล้ว ให้ตอบเรื่องนั้นก่อน"""
+        answer = written(script, step)
+        said = any(script.earlier in message.text for message in messages)
+        if call_index and not said and CALLED_BEFORE.search(messages[-1].text):
+            answer.text = f"{script.earlier} {answer.text}"
+        return answer
+
     turn = sum(message.role == "player" for message in messages)
     if generate is None:
-        return written(script, turn)
+        return by_script(turn)
     last = turn >= MAX_AI_MESSAGES
     everything, messages = messages, heard_only(messages)
     can_send = len(prompt.sent(messages)) < prompt.MAX_SMS
@@ -232,6 +248,8 @@ def reply(
     def problem(answer: Spoken) -> str:
         if not is_allowed(answer.say, game, script.kind, messages):
             return "มีคำหรือตัวเลขที่ห้ามใช้"
+        if script.kind == "real" and GUESS.search(answer.say):
+            return "เดาว่าสายก่อนจริงหรือปลอม คุณไม่รู้ ให้บอกว่ายืนยันแทนไม่ได้"
         if repeats(answer.say, messages):
             return REPEATED
         if answer.sms and can_send and not sms_from(answer.sms, game, script, messages):
@@ -240,11 +258,11 @@ def reply(
             return "พูดว่าส่งข้อความให้ แต่ช่อง sms ว่าง"
         return ""
 
-    answer = improvise(prompt.build(game, script, messages, last), messages, generate, problem)
+    answer = improvise(prompt.build(game, script, messages, last, earlier=call_index > 0), messages, generate, problem)
     if answer is None:
         if generate is not busy and not last and (noise := unclear(script.officer, everything)):
             return noise
-        return written(script, next_step(script, messages))
+        return by_script(next_step(script, messages))
     act = answer.act if answer.act in possible(script, messages) else "none"
     notes = {note for note in answer.notes if 1 <= note <= len(script.clues)}
     if not prompt.knows_you(messages):  # ข้อนี้ยังไม่ได้บอก AI จดมาก็ไม่จริง
@@ -276,13 +294,15 @@ class Desk:
     facts: str
     goodbye: str
     officer: str  # คนที่ผู้เล่นน่าจะโทรมาถามถึง
+    earlier: dict[str, str] = field(default_factory=dict)  # ชื่อคนโทรสายก่อน ๆ -> เรื่องที่สถานีรู้
 
 
 def find_desk(game: Game, call_index: int, number: str) -> Desk | None:
     """ใครรับสาย คืน None ถ้าไม่มีเบอร์นี้ในเกม"""
     officer = game.calls[call_index].script.officer
     if number == game.persona.station.phone:
-        return Desk("real", game.calls[call_index].script.dial["official"], "ถ้ายังไม่แน่ใจ มาที่สถานีได้ตลอดเลยค่ะ สวัสดีค่ะ", officer)
+        known = {call.script.officer: call.script.dial["official"] for call in game.calls[:call_index]}
+        return Desk("real", game.calls[call_index].script.dial["official"], "ถ้ายังไม่แน่ใจ มาที่สถานีได้ตลอดเลยค่ะ สวัสดีค่ะ", officer, known)
     if number == game.callback:  # เบอร์นี้เป็นของโจรคนเดิม แม้จะโทรตอนสายอื่น
         for call in game.calls:
             if "callback" in call.script.dial:
@@ -308,7 +328,7 @@ def dial(
     again = any(message.role == "player" for message in before)
     station = game.persona.station.name
     if not messages:
-        ask = "ที่โทรมาเมื่อกี้ใช่ไหมคะ มีอะไรให้ช่วยอีกไหมคะ" if again else "ติดต่อเรื่องอะไรคะ"
+        ask = "ที่โทรมาก่อนหน้านี้ใช่ไหมคะ มีอะไรให้ช่วยอีกไหมคะ" if again else "ติดต่อเรื่องอะไรคะ"
         return Reply(text=f"สวัสดีค่ะ {station}ค่ะ {ask}", source="script", ended=False)
     last = sum(message.role == "player" for message in messages) >= MAX_DIAL_MESSAGES
     everything, messages = messages, heard_only(messages)
@@ -326,11 +346,17 @@ def dial(
     named = RANK.sub("", desk.officer) in asked_before or any(
         RANK.sub("", call.script.officer) in asked for call in game.calls
     )
-    brief = prompt.desk(desk.kind, station, desk.facts, desk.officer, named, last, before if again else [])
+    known = desk.facts
+    if desk.earlier:
+        known += "\nสายก่อน ๆ ของวันนี้ พูดเฉพาะเมื่อเขาถามถึงชื่อนั้น: " + " / ".join(desk.earlier.values())
+    brief = prompt.desk(desk.kind, station, known, desk.officer, named, last, before if again else [])
     if generate and (answer := improvise(brief, messages, generate, problem)):
         return Reply(text=answer.say, source="ai", ended=last or answer.act == "hangup")
     if generate and generate is not busy and not last and (noise := unclear("หญิง", everything)):
         return noise
-    told = any(desk.facts in message.text for message in messages)
-    facts = f"ตามที่บอกไปเมื่อกี้นะคะ {desk.facts}" if any(desk.facts in message.text for message in before) else desk.facts
+    # บทตอบเรื่องคนที่เขาเอ่ยชื่อล่าสุด ถ้าไม่เอ่ยเลยคือถามถึงคนที่คุยอยู่
+    facts = next((facts for name, facts in desk.earlier.items() if RANK.sub("", name) in messages[-1].text), desk.facts)
+    told = any(facts in message.text for message in messages)
+    if any(facts in message.text for message in before):
+        facts = f"ตามที่บอกไปก่อนหน้านี้นะคะ {facts}"
     return Reply(text=desk.goodbye if told else facts, source="script", ended=told or last)

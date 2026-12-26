@@ -36,9 +36,15 @@ def _load(name: str) -> list[dict]:
 PERSONAS = {item["id"]: Persona(**item) for item in _load("personas.json")}
 SCRIPTS = {item["id"]: item for item in _load("scripts.json")}
 
+def _in_order(names: tuple[str, ...]) -> tuple[str, ...]:
+    """ถ้ามีตำรวจจริงสองสาย คนรับเรื่องต้องโทรก่อนคนนัด ตำแหน่งจริงและปลอมไม่เปลี่ยน"""
+    real = iter([name for name in SCRIPTS if name in names and SCRIPTS[name]["kind"] == "real"])
+    return tuple(next(real) if SCRIPTS[name]["kind"] == "real" else name for name in names)
+
+
 # ลำดับ 3 สายทุกแบบที่มีครบทั้งสองฝ่าย เลขลำดับใช้เป็นส่วนท้ายของรหัสเกม
 ORDERS = {
-    str(number): order
+    str(number): _in_order(order)
     for number, order in enumerate(
         order
         for order in permutations(SCRIPTS, CALLS)

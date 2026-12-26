@@ -150,7 +150,7 @@ def test_station_greets_first_then_answers_about_each_call():
     answers = {dial(game, station, index, messages=[player("มีชื่อนี้ไหม")]).json()["text"] for index in range(3)}
     assert len(answers) == 3
     assert dial(game, station, messages=[player("ก")] * 11).status_code == 422
-    assert "เมื่อกี้" in dial(game, station, before=[player("มีชื่อนี้ไหม")]).json()["text"]
+    assert "ก่อนหน้านี้" in dial(game, station, before=[player("มีชื่อนี้ไหม")]).json()["text"]
     assert dial(game, station, before=[player("ก" * 301)]).status_code == 422
 
 

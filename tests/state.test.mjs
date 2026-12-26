@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { afterCall, canDial, canPay, dialMessages, dialedBefore, friendFirst, happened, initial, openBeats, reduce } from "../app/static/state.js";
+import { afterCall, canDial, canPay, clock, dialMessages, dialedBefore, friendFirst, happened, initial, openBeats, reduce } from "../app/static/state.js";
 
 const game = (calls = 1) => ({
   game_id: "g",
@@ -105,7 +105,12 @@ test("verdict only counts after the call ends", () => {
 test("verdict moves to the next call, then to the summary", () => {
   let s = run(talking(2), { type: "hangup" }, { type: "verdict", verdict: "fake" }, { type: "settle", next: [] });
   assert.equal(s.callIndex, 1);
+  assert.equal(s.phase, "between"); // เวลาผ่านไปก่อนสายถัดไป
+  assert.equal(reduce(s, { type: "answer" }), s);
+  assert.equal(clock(s), "19:26");
+  s = run(s, { type: "resume" });
   assert.equal(s.phase, "ringing");
+  assert.equal(reduce(s, { type: "resume" }), s);
   s = run(s, { type: "answer" }, { type: "hangup" }, { type: "verdict", verdict: "real" }, { type: "settle", next: [] });
   assert.equal(s.phase, "summary");
   assert.deepEqual(s.records.map((r) => r.verdict), ["fake", "real"]);
@@ -307,7 +312,7 @@ const ids = (s, name = "แม่") => openBeats(s, name).map(({ id }) => id);
 const ask = (id, name = "แม่") => ({ type: "ask", name, id });
 const answered = (text = "ตอบ", name = "แม่") => ({ type: "sms", sms: [{ sender: name, text }], done: name });
 const hear = (text, extra = {}) => [...say("ค่ะ"), replied({ text, ...extra })];
-const nextCall = [{ type: "hangup" }, { type: "verdict", verdict: "fake" }, { type: "settle", next: [] }, { type: "answer" }];
+const nextCall = [{ type: "hangup" }, { type: "verdict", verdict: "fake" }, { type: "settle", next: [] }, { type: "resume" }, { type: "answer" }];
 
 test("there is nothing to tell a friend before talking to the caller", () => {
   assert.deepEqual(ids(withFriends()), []);
@@ -389,4 +394,11 @@ test("a slow search does not replace a newer one", () => {
   const s = run(talking(), { type: "search", query: "ก" }, { type: "search", query: "ข" }, { type: "searched", query: "ก", results: [1] });
   assert.deepEqual(s.search, { query: "ข", results: null });
   assert.deepEqual(run(s, { type: "searched", query: "ข", results: [] }).search.results, []);
+});
+
+test("messages keep the time of the call they came in", () => {
+  const sms = (text) => ({ type: "sms", sms: [{ sender: "สถานี", text }] });
+  let s = run(talking(2), sms("หนึ่ง"), { type: "hangup" }, { type: "verdict", verdict: "fake" }, { type: "settle", next: [] });
+  s = run(s, { type: "resume" }, { type: "answer" }, sms("สอง"));
+  assert.deepEqual(s.inbox.slice(0, 2).map(({ time }) => time), ["วันนี้ 19:26", "วันนี้ 18:42"]);
 });

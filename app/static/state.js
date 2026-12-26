@@ -3,6 +3,11 @@
 export const MAX_TURNS = 6; // เฉพาะคุยตามบท
 export const MAX_LENGTH = 300;
 
+// สามสายในวันเดียวกัน ห่างกันพอให้ตัวละครกลับไปใช้ชีวิต
+const TIMES = ["18:42", "19:26", "20:31"];
+export const clock = ({ callIndex }) => TIMES[callIndex] ?? TIMES.at(-1);
+export const today = (state) => `วันนี้ ${clock(state)}`;
+
 export function initial(game, ai = false) {
   return {
     game,
@@ -13,7 +18,7 @@ export function initial(game, ai = false) {
     chats: {}, // ที่คุยกับคนใกล้ตัวไปแล้ว ชื่อ -> [{ id, call }]
     typing: {}, // ใครกำลังพิมพ์ตอบ
     search: null, // { query, results } results ว่างคือกำลังค้น
-    phase: "ringing", // ringing → talking → ended → (สายถัดไป หรือ summary)
+    phase: "ringing", // ringing → talking → ended → between → สายถัดไป หรือ summary
     callIndex: 0,
     records: game.calls.map(() => ({ messages: [], verdict: null, lost: 0, dials: [], scripted: 0, frozen: 0, next: [], asked: [] })),
     draft: "",
@@ -166,6 +171,9 @@ function updateDial(state, change) {
 
 export function reduce(state, action) {
   switch (action.type) {
+    case "resume": // จบช่วงคั่น สายถัดไปเข้า
+      return state.phase === "between" ? { ...state, phase: "ringing" } : state;
+
     case "answer": {
       if (state.phase !== "ringing") return state;
       const { opener } = state.game.calls[state.callIndex];
@@ -248,7 +256,7 @@ export function reduce(state, action) {
       return beat ? {
         ...started,
         records: updateRecord(state, ({ asked }) => ({ asked: asked.includes(name) ? asked : [...asked, name] })),
-        ...withInbox([{ sender: name, text: beat.say, mine: true }, ...state.inbox]),
+        ...withInbox([{ sender: name, text: beat.say, mine: true, time: today(state) }, ...state.inbox]),
       } : started;
     }
 
@@ -263,7 +271,7 @@ export function reduce(state, action) {
         ...state,
         typing: action.done ? { ...state.typing, [action.done]: false } : state.typing,
         ...withInbox([
-          ...action.sms.map((item) => ({ ...item, fresh: state.screen !== "thread" || state.thread !== item.sender })),
+          ...action.sms.map((item) => ({ ...item, time: today(state), fresh: state.screen !== "thread" || state.thread !== item.sender })),
           ...state.inbox,
         ]),
       };
@@ -294,10 +302,10 @@ export function reduce(state, action) {
       return {
         ...state,
         balance,
-        transactions: [{ label: `โอนให้ ${payee}`, amount: -amount, time: "วันนี้ 18:42" }, ...state.transactions],
+        transactions: [{ label: `โอนให้ ${payee}`, amount: -amount, time: today(state) }, ...state.transactions],
         transfer: { ...state.transfer, done: amount },
         records: updateRecord(state, ({ lost }) => ({ lost: lost + amount })),
-        ...withInbox([{ sender: "ธนาคารสมมติ", text, fresh: true }, ...state.inbox]),
+        ...withInbox([{ sender: "ธนาคารสมมติ", text, time: today(state), fresh: true }, ...state.inbox]),
       };
     }
 
@@ -374,14 +382,14 @@ export function reduce(state, action) {
       const records = updateRecord(state, () => ({ next, frozen }));
       const last = state.callIndex === state.records.length - 1;
       const news = frozen
-        ? withInbox([{ sender: "ธนาคารสมมติ", text: `รับแจ้งแล้ว อายัดเงินปลายทางไว้ได้ ${baht(frozen)} บาท รอตรวจสอบก่อนคืน`, fresh: true }, ...state.inbox])
+        ? withInbox([{ sender: "ธนาคารสมมติ", text: `รับแจ้งแล้ว อายัดเงินปลายทางไว้ได้ ${baht(frozen)} บาท รอตรวจสอบก่อนคืน`, time: today(state), fresh: true }, ...state.inbox])
         : {};
       const closed = { ...state, ...news, records, settling: false, transfer: null };
       return last
         ? { ...closed, phase: "summary" }
         : {
             ...closed,
-            phase: "ringing",
+            phase: "between",
             screen: "incoming",
             callIndex: state.callIndex + 1,
           };

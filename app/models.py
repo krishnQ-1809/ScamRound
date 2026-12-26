@@ -109,6 +109,7 @@ class Persona(BaseModel):
     card: Card
     profile: Profile
     story: list[str]
+    between: list[str]  # สิ่งที่ตัวละครทำอยู่ ก่อนสายที่ 2 และสายที่ 3
     balance: int
     transactions: list[Transaction]
     contacts: list[str]  # คนที่รู้จัก ที่เหลือเป็นผู้ส่งอัตโนมัติ
@@ -144,6 +145,7 @@ class Brief(BaseModel):
     """ใบบทของ AI บอกว่าเป็นใครและอยากได้อะไร ที่เหลือให้คิดเอง"""
 
     goal: str
+    reason: str  # มีหน้าที่อะไร และโทรมาทำไม
     manner: str
     steps: list[str]  # แนวทาง ไม่ใช่ลำดับตายตัว
     samples: list[str]
@@ -160,6 +162,7 @@ class Script(BaseModel):
     caller: str
     officer: str  # ชื่อที่คนโทรใช้
     opener: str
+    earlier: str  # ตอบเมื่อผู้เล่นบอกว่ามีคนโทรมาก่อนแล้ว ใช้ตอนคุยตามบท
     fallback: list[str]
     key_lines: dict[int, str]
     sms: dict[int, list[Sms]]

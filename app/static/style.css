@@ -150,6 +150,9 @@ body[data-mode="choose"] .scene { display: none; }
 
 /* ซับขึ้นที่เดิมเสมอเหนือปุ่ม บรรทัดก่อนหน้าเลื่อนขึ้นไป */
 .story { min-height: 100dvh; padding: 32px max(64px, 5vw); display: flex; flex-direction: column; justify-content: center; align-items: flex-start; cursor: pointer; }
+body[data-mode="between"] .scene { display: none; }
+.story .place { animation: arrive 1.1s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.story > :not(.place) { position: relative; }
 .story ol { min-height: 13em; display: flex; flex-direction: column; justify-content: flex-end; gap: 10px; font-size: clamp(16px, 1.25vw, 20px); line-height: 1.75; }
 .story li span, #caller, .summary header li span, .summary header li b, .summary blockquote span { padding: 4px 10px; background: #050809d9; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .story li:last-child { margin-top: 8px; font-size: clamp(22px, 2.3vw, 38px); font-weight: 700; line-height: 1.6; animation: wipe 0.4s steps(9); }
