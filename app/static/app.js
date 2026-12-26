@@ -496,7 +496,7 @@ const VIEWS = {
         el("div", { class: "from" }, icon("lock"), el("span", {}, name), el("small", {}, site)),
         el("h3", {}, `${name} เว็บไซต์ทางการ`),
         el("p", { class: "dim" }, `ติดต่อสถานี โทร ${phone} เปิดตลอด 24 ชั่วโมง`)),
-      el("div", { class: "result place" }, el("b", {}, name), el("p", { class: "dim" }, "สถานีตำรวจ"),
+      el("div", { class: "result station" }, el("b", {}, name), el("p", { class: "dim" }, "สถานีตำรวจ"),
         facts([["โทร", phone], ["เวลา", "เปิดตลอด 24 ชั่วโมง"], ["ที่อยู่", address]]), dialButton(phone)));
   },
 

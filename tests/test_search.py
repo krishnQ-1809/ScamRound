@@ -94,6 +94,13 @@ def test_everyone_who_sends_a_message_has_a_picture():
             assert logo and (STATIC / "photos" / f"org-{logo[1]}.svg").exists(), sender
 
 
+def test_only_pictures_use_the_scenery_class():
+    """กล่องสถานีเคยใช้คลาส place ด้วย ปุ่มโทรสถานีเลยไปอยู่หลังมือถือ มองไม่เห็นและกดไม่ได้"""
+    code = (STATIC / "app.js").read_text(encoding="utf-8")
+    used = re.findall(r'el\("(\w+)", \{ class: "[^"]*\bplace\b[^"]*"', code)
+    assert used == ["img"]
+
+
 def test_every_character_has_someone_to_ask():
     for person in PERSONAS.values():
         assert person.friends and set(person.friends) <= set(person.contacts)
