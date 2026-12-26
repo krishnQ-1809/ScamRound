@@ -870,14 +870,24 @@ let agreed = false; // อ่านกฎและยอมรับแล้ว
 function rulesPage() {
   const face = el("div", { class: "face" });
   let timer;
+  let shown;
   const show = (index) => {
+    shown = index;
     face.replaceChildren(...RULES[index][3]());
     rules.forEach((rule, n) => rule.setAttribute("aria-pressed", String(n === index)));
   };
-  const rules = RULES.map(([mark, title, about], index) =>
-    el("button", { type: "button", on: ["click", () => { clearTimeout(timer); show(index); }] },
-      icon(mark), el("b", {}, title), el("span", {}, about)));
-  // เล่นให้ดูรอบเดียวแล้วหยุด แตะข้อไหนก็หยุดที่ข้อนั้น
+  const pick = (index) => {
+    clearTimeout(timer);
+    if (index !== shown) show(index);
+  };
+  const rules = RULES.map(([mark, title, about], index) => {
+    const rule = el("button", { type: "button", on: ["click", () => pick(index)] },
+      icon(mark), el("b", {}, title), el("span", {}, about));
+    // ใช้ move ไม่ใช่ enter เพราะตอนหน้านี้เปิดขึ้นมาใต้เมาส์ที่อยู่เฉย ๆ ยังไม่นับว่าผู้เล่นชี้
+    rule.addEventListener("pointermove", ({ pointerType }) => pointerType === "mouse" && pick(index));
+    return rule;
+  });
+  // เล่นให้ดูรอบเดียวแล้วหยุด วางเมาส์หรือแตะข้อไหนก็หยุดที่ข้อนั้น
   const play = (index) => {
     if (!face.isConnected) return;
     show(index);
