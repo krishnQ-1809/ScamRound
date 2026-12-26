@@ -437,6 +437,18 @@ test("the summary tells what a call to the station would have revealed", () => {
   assert.equal(about(run(dialed, { type: "dialDraft", text: "มีชื่อนี้ไหม" }, { type: "dialSend" })), null);
 });
 
+test("web pages opened from the search app stack up and go back one at a time", () => {
+  let s = run(talking(), { type: "open", screen: "search" }, { type: "search", query: "OTP" }, { type: "searched", query: "OTP", results: [{ title: "ก" }] });
+  s = run(s, { type: "visit", page: { title: "ก" } }, { type: "visit", page: { title: "ข" } });
+  assert.deepEqual(s.search.trail.map(({ title }) => title), ["ก", "ข"]);
+  assert.equal(s.search.query, "OTP");
+  assert.equal(run(s, { type: "open", screen: "phone" }, { type: "open", screen: "search" }).search.trail.length, 2);
+  s = run(s, { type: "leave" }, { type: "leave" });
+  assert.deepEqual(s.search.trail, []);
+  assert.deepEqual(s.search.results, [{ title: "ก" }]);
+  assert.equal(run(s, { type: "visit", page: {} }, { type: "search", query: "โอน" }).search.trail, undefined);
+});
+
 test("search suggestions follow what the caller said, without telling who he is", () => {
   const known = withFriends(2);
   known.game.phone.station.name = "สภ.เมือง";

@@ -15,7 +15,7 @@ export function initial(game) {
     settling: false, // ตัดสินแล้ว กำลังเลือกว่าจะทำอะไรต่อ
     chats: {}, // ที่คุยกับคนใกล้ตัวไปแล้ว ชื่อ -> [{ id, call }]
     typing: {}, // ใครกำลังพิมพ์ตอบ
-    search: null, // { query, results } results ว่างคือกำลังค้น
+    search: null, // { query, results, trail } results ว่างคือกำลังค้น trail คือหน้าเว็บที่เปิดซ้อนกันอยู่
     phase: "ringing", // ringing → talking → ended → between → สายถัดไป หรือ summary
     callIndex: 0,
     // dials สายที่โทรออก, asked คนที่ไปปรึกษา, looked แอปที่เปิดดู ทั้งหมดนับแยกแต่ละสาย
@@ -314,6 +314,14 @@ export function reduce(state, action) {
 
     case "search":
       return { ...state, search: { query: action.query, results: null }, records: look(state, "searched") };
+
+    case "visit": { // เปิดหน้าเว็บจากผลค้นหา หรือจากลิงก์ในหน้าเว็บ
+      const search = state.search ?? { query: state.game.phone.station.name, results: [{ official: true }] };
+      return { ...state, search: { ...search, trail: [...(search.trail ?? []), action.page] }, records: look(state, "read") };
+    }
+
+    case "leave":
+      return { ...state, search: { ...state.search, trail: state.search.trail.slice(0, -1) } };
 
     case "searched":
       return state.search?.query === action.query ? { ...state, search: { query: action.query, results: action.results } } : state;

@@ -31,7 +31,7 @@ glitch(scene).then((kick) => { if (kick) tear = kick; }).catch(console.warn);
 
 // เบราว์เซอร์ชอบตัดบรรทัดกลางคำพวกนี้ ใส่ตัวเชื่อมที่มองไม่เห็นกันไว้
 const keepWords = (child) => (typeof child === "string"
-  ? child.replaceAll("เช็ก", "เช็\u2060ก").replaceAll("สามารถ", "สามา\u2060รถ") : child);
+  ? child.replaceAll("เช็ก", "เช็\u2060ก").replaceAll("สามารถ", "สามา\u2060รถ").replaceAll("รู้ได้", "รู้\u2060ได้") : child);
 
 // ใส่ข้อความด้วย textContent เท่านั้น สิ่งที่ผู้เล่นพิมพ์จึงไม่กลายเป็น HTML
 function el(tag, props = {}, ...children) {
@@ -208,6 +208,18 @@ function flag(node, index) {
   live.textContent = flagged ? "ปักธงแล้ว" : "เอาธงออกแล้ว";
 }
 
+// ลิงก์ไปบทความอื่นในหน้าเว็บ กดย้อนกลับแล้วต้องได้หน้าเดิม จึงไม่เปลี่ยนคำค้น
+async function follow(title, trigger) {
+  const { game, callIndex } = state;
+  trigger.disabled = true;
+  try {
+    const [found] = await post("/api/search", { game_id: game.game_id, query: title });
+    if (state.game === game && state.callIndex === callIndex && state.screen === "search") dispatch({ type: "visit", page: found });
+  } catch {
+    trigger.disabled = false;
+  }
+}
+
 const open = (name) => dispatch({ type: "open", screen: name });
 const searchStation = () => dispatch({ type: "open", screen: "search", fresh: true });
 const read = (sender) => dispatch({ type: "read", sender });
@@ -298,6 +310,39 @@ document.addEventListener("keydown", (event) => {
 });
 
 const decide = () => dispatch({ type: "decide" });
+
+// เว็บจำลองแต่ละเว็บมีหัวเว็บของตัวเอง ชื่อเว็บดูจากที่อยู่
+const visit = (page) => dispatch({ type: "visit", page });
+const stationSite = () => {
+  const { station, website } = state.game.phone;
+  return { title: "บริการประชาชน", site: station.site, page: website };
+};
+function website({ title, site, page: { lead, station_call: canCall, example, parts, tips, comments, related } }) {
+  const { station } = state.game.phone;
+  const [kind, name, mark] = site === station.site ? ["station", station.name, "lock"]
+    : site.startsWith("เบอร์นี้") ? ["callers", "เบอร์นี้ใครโทร", "phone"] : ["advice", "รู้ทันภัยออนไลน์", "alert"];
+  const list = (className, head, items) => (items.length ? el("section", { class: className }, el("h2", {}, head), ...items) : null);
+  const view = el("div", { class: `app web ${kind}` },
+    el("header", { class: "bar" },
+      el("button", { type: "button", label: "กลับไปหน้าก่อน", on: ["click", () => dispatch({ type: "leave" })] }, icon("back")),
+      el("p", { class: "address" }, icon("lock"), site)),
+    el("div", { class: "scroll", tabIndex: 0, label: title },
+      el("p", { class: "brand" }, icon(mark), name),
+      el("article", {},
+        el("h1", {}, title),
+        el("p", { class: "lead" }, lead),
+        canCall ? dialButton(station.phone) : null,
+        list("lines", "ประโยคที่ควรสะดุดหู", example.map((text) => el("blockquote", {}, `"${text}"`))),
+        ...parts.map(({ head, text }) => el("section", {}, el("h2", {}, head), el("p", {}, text))),
+        list("tips", "จำแค่นี้พอ", tips.map((text) => el("p", {}, icon("tick"), text))),
+        list("comments", `ความคิดเห็น ${comments.length}`, comments.map(({ name: who, text }) =>
+          el("div", {}, el("span", { class: "who", ariaHidden: "true" }, icon("person")), el("b", {}, who), el("p", {}, text)))),
+        list("related", "อ่านต่อ", related.map((next) => button(next, ({ currentTarget }) => follow(next, currentTarget)))),
+        kind === "station" ? facts([["โทร", station.phone], ["ที่อยู่", station.address]]) : null,
+        el("small", { class: "end" }, "เว็บจำลองในเกม"))));
+  view.dataset.page = title;
+  return [view];
+}
 
 const VIEWS = {
   incoming() {
@@ -476,6 +521,8 @@ const VIEWS = {
   },
 
   search() {
+    const opened = state.search?.trail?.at(-1);
+    if (opened) return website(opened);
     const { name, phone, site, address } = state.game.phone.station;
     const { query, results } = state.search ?? { query: name, results: [{ official: true }] };
     const input = el("input", { type: "search", id: "query", value: query, maxLength: 60, autocomplete: "off", placeholder: "ค้นเบอร์ ชื่อ หรือเรื่องที่สงสัย", label: "ค้นหา", enterKeyHint: "search" });
@@ -493,13 +540,13 @@ const VIEWS = {
     if (results === "failed") return page(el("p", { class: "nothing" }, "ค้นหาไม่ได้ ลองอีกครั้ง"));
     if (!results.length) return page(el("div", { class: "nothing" }, el("b", {}, `ไม่พบข้อมูลของ "${query}"`), el("p", { class: "dim" }, "ค้นไม่เจอไม่ได้แปลว่าปลอดภัย และไม่ได้แปลว่าเป็นมิจฉาชีพ")));
     if (!results[0].official) {
-      return page(...results.map(({ title, site: from, text }) => el("div", { class: "result" },
-        el("small", {}, from), el("h3", {}, title), el("p", { class: "dim" }, text))));
+      return page(...results.map((found) => el("button", { type: "button", class: "result", on: ["click", () => visit(found)] },
+        el("small", {}, found.site), el("b", {}, found.title), el("span", { class: "dim" }, found.text))));
     }
     return page(
       el("div", { class: "result station" },
         el("div", { class: "from" }, icon("lock"), el("span", {}, name), el("small", {}, site)),
-        el("h3", {}, `${name} เว็บไซต์ทางการ`),
+        button(`${name} เว็บไซต์ทางการ`, () => visit(stationSite()), "link"),
         dialButton(phone), // อยู่ก่อนรายละเอียด จอเล็กจะได้เห็นโดยไม่ต้องเลื่อน
         facts([["โทร", phone], ["เวลา", "เปิดตลอด 24 ชั่วโมง"], ["ที่อยู่", address]])));
   },
@@ -648,7 +695,13 @@ function render(cause) {
   }
   screen.parentElement.dataset.app = state.screen === "incoming" ? "" : state.screen;
   const typing = Boolean(document.activeElement?.closest(".speak form"));
+  const reading = screen.querySelector("[data-page] .scroll");
+  const readTo = reading?.scrollTop;
   screen.replaceChildren(...VIEWS[state.screen](cause));
+  if (reading) { // มีข้อความเข้าระหว่างอ่าน ต้องอยู่ที่เดิม
+    const now = screen.querySelector("[data-page] .scroll");
+    if (now?.parentElement.dataset.page === reading.parentElement.dataset.page) now.scrollTop = readTo;
+  }
   if (state.screen !== "past") showLatest(); // ชื่อคนโทรอยู่ข้อความแรก
   if (state.deciding || state.settling) return;
   // จอสัมผัส: ยังไม่เปิดแป้นพิมพ์เองตอนเริ่มคุย ให้อ่านคำพูดเขาก่อน แตะช่องเมื่อไรค่อยพิมพ์

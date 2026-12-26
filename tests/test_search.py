@@ -11,7 +11,7 @@ from app import main
 from app.games import ORDERS, PERSONAS, find_game
 from app.models import Message
 from app.officer import RANK
-from app.search import find
+from app.search import ARTICLES, STATION, find
 from app.summary import review
 
 client = TestClient(main.app)
@@ -62,6 +62,30 @@ def test_every_suggested_topic_has_an_answer():
     assert len(topics) == 4
     titles = {find(game_of("fake_refund"), query)[0].title for query in [*topics, "ตำรวจโทรมา จริงไหม"]}
     assert len(titles) == 5  # แต่ละปุ่มได้บทความของตัวเอง
+
+
+def test_every_result_opens_a_page_and_every_link_leads_somewhere():
+    game = game_of("fake_refund")
+    titles = [found.title for _, found in ARTICLES]
+    for _, found in ARTICLES:
+        page = found.page
+        assert found.text and page.lead and len(page.parts) >= 3 and page.tips and page.related
+        assert found.title not in page.related and set(page.related) <= set(titles)
+        assert find(game, found.title) == [found]  # กดลิงก์แล้วต้องได้บทความนั้น ไม่ใช่เรื่องที่คำใกล้กัน
+        assert len(found.title) <= 60
+    assert {title for _, found in ARTICLES for title in found.page.related} == set(titles)
+    assert STATION.station_call and client.post("/api/game", json={"character": "manee"}).json()["phone"]["website"]["parts"]
+
+
+def test_the_page_about_an_officer_reads_the_same_for_real_and_stolen_names():
+    pages = set()
+    for number in ORDERS:
+        game = find_game(f"manee-{number}")
+        for call in game.calls:
+            for found in find(game, call.script.officer):
+                assert call.script.officer in found.page.lead and "{" not in found.page.model_dump_json().replace('{"', "")
+                pages.add((call.script.id == "fake_callback", found.page.model_dump_json().replace(call.script.officer, "")))
+    assert {stolen for stolen, _ in pages} == {True, False} and len({text for _, text in pages}) == 1
 
 
 def test_station_and_nonsense():

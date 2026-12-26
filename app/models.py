@@ -219,6 +219,28 @@ class CallRecord(BaseModel):
     dials: Annotated[list[Dialed], Field(max_length=20)] = []
 
 
+class Part(BaseModel):
+    head: str
+    text: str
+
+
+class Comment(BaseModel):
+    name: str
+    text: str
+
+
+class Page(BaseModel):
+    """หน้าเว็บจำลองที่เปิดอ่านได้ในมือถือ ช่องที่ว่างคือหน้านั้นไม่มีส่วนนี้"""
+
+    lead: str
+    station_call: bool = False  # มีปุ่มโทรหาสถานี
+    example: list[str] = []  # ประโยคที่โจรชอบใช้
+    parts: list[Part] = []
+    tips: list[str] = []
+    comments: list[Comment] = []
+    related: list[str] = []  # ชื่อบทความอื่น
+
+
 class Found(BaseModel):
     """ผลค้นหาหนึ่งรายการ official คือหน้าของสถานี ซึ่งหน้าเว็บวาดเองพร้อมปุ่มโทร"""
 
@@ -226,6 +248,7 @@ class Found(BaseModel):
     site: str = ""
     text: str = ""
     official: bool = False
+    page: Page | None = None  # หน้าของสถานีส่งไปพร้อมเกมแล้ว จึงว่าง
 
 
 class Slip(BaseModel):
