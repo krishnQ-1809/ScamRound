@@ -7,10 +7,12 @@ import httpx
 import pytest
 
 from app.gemini import make_generate, with_spare
-from app.games import ORDERS, PERSONAS, SCRIPTS, find_game
+from app.games import OFFICERS, ORDERS, PERSONAS, SCRIPTS, find_game
 from app.limits import DAY, Limiter
 from app.models import CallRecord, Message
-from app.officer import MAX_AI_MESSAGES, NOISES, RANK, busy, dial, find_desk, heard_only, is_allowed, is_caller, reply
+from app.officer import (
+    ASK_NAME, MAX_AI_MESSAGES, NO_NAME, NOISES, RANK, busy, dial, find_desk, heard_only, is_allowed, is_caller, mentions, reply,
+)
 from app.prompt import build, hide_numbers, pull_number
 from app.summary import find_clues, find_slips, heard_by_scammer
 
@@ -166,12 +168,13 @@ def ask(game, desk, said: list[str], generate):
 def test_the_desk_answers_with_or_without_ai(name, which):
     game, desk = desk_of(name, which)
     assert game.persona.station.name in dial(game, desk, []).text
+    named = f"มี{desk.officer}ไหม"
     for generate in (None, busy):  # AI ล่มแล้วยังได้คำตอบสำคัญ
-        answers = ask(game, desk, ["มีชื่อนี้ไหม", "ขอบคุณค่ะ"], generate)
+        answers = ask(game, desk, [named, "ขอบคุณค่ะ"], generate)
         assert [a.text for a in answers] == [desk.facts, desk.goodbye]
         assert [a.ended for a in answers] == [False, True]
     briefs = []
-    answers = ask(game, desk, ["มีชื่อนี้ไหม"], lambda brief, seen: briefs.append(brief) or spoken("รอสักครู่นะคะ"))
+    answers = ask(game, desk, [named], lambda brief, seen: briefs.append(brief) or spoken("รอสักครู่นะคะ"))
     assert answers[0].source == "ai" and desk.facts in briefs[0] and "{" not in briefs[0]
     assert ("พวกเดียวกับมิจฉาชีพ" in briefs[0]) == (which == "fake")
 
@@ -197,6 +200,38 @@ def test_the_desk_asks_for_the_name_only_once(said, named):
     assert ("ห้ามถามชื่อซ้ำ" in briefs[0]) == named
 
 
+@pytest.mark.parametrize(("name", "which"), [*((name, "real") for name in SCRIPTS), ("fake_callback", "fake")])
+def test_the_desk_never_says_a_name_it_was_not_told(name, which):
+    game, desk = desk_of(name, which)
+    names = [RANK.sub("", call.script.officer) for call in game.calls]
+    briefs = []
+
+    def slip(brief, seen):
+        briefs.append(brief)
+        return spoken(f"ไม่ทราบว่า{desk.officer}ที่โทรหาคุณชื่ออะไรคะ" if len(briefs) == 1 else "เขาชื่ออะไรคะ")
+
+    assert ask(game, desk, ["เมื่อกี้มีคนโทรมาเรื่องคดีครับ"], slip)[0].text == "เขาชื่ออะไรคะ"
+    assert not [n for n in names for brief in briefs if n in brief]  # AI ไม่รู้ชื่อตั้งแต่แรก
+    for generate in (None, busy):
+        answers = [a.text for a in ask(game, desk, ["มีคนโทรมาครับ", "จำชื่อไม่ได้", f"ชื่อ{desk.officer}"], generate)]
+        assert answers == [ASK_NAME, NO_NAME, desk.facts]
+
+
+@pytest.mark.parametrize(("text", "officer", "same"), [
+    ("ชื่ออนันครับ", "จ่าสิบตำรวจอนันต์", True), ("หมวดวารีย์", "พันตำรวจตรีหญิงวารี", True),
+    ("ชื่ออรฎา", "ร้อยตำรวจเอกหญิงอรดา", True), ("ชื่อสมชาย", "ร้อยตำรวจเอกหญิงอรดา", False),
+])
+def test_names_may_be_misspelled(text, officer, same):
+    assert mentions(text, officer) == same
+
+
+def test_names_do_not_sound_alike_or_like_common_words():
+    names = [name for pool in OFFICERS.values() for name in pool]
+    talk = "ธนาคาร พิมพ์ วิทยุ วิทยาลัย โรงพยาบาล ตำรวจโทรมาบอกให้โอนเงิน คดีการ์ดจอ อันนั้น ธรรมดา สถานี วันนี้ รับเรื่อง นัดให้ปากคำ"
+    assert not [name for name in names if mentions(talk, name)]
+    assert all(mentions(RANK.sub("", a), b) == (a == b) for a in names for b in names)
+
+
 def test_the_real_desk_never_asks_for_money_or_secrets():
     game, desk = desk_of("fake_refund", "real")
     assert ask(game, desk, ["ฮัลโหล"], lambda brief, seen: spoken("บอกเลขบัตรมาค่ะ"))[0].source == "noise"
@@ -213,7 +248,7 @@ def test_the_desk_is_not_the_person_who_called(text, same):
     text, briefs = text.format(officer=desk.officer), []
     assert is_caller(text, game) == same
     said = lambda brief, seen: briefs.append(brief) or spoken(text if len(briefs) == 1 else "เขาเป็นเจ้าหน้าที่ที่นี่ค่ะ")  # noqa: E731
-    answer = ask(game, desk, ["เช็กชื่อหน่อยค่ะ"], said)[0]
+    answer = ask(game, desk, [f"เช็กชื่อ{desk.officer}หน่อยค่ะ"], said)[0]
     assert answer.text == ("เขาเป็นเจ้าหน้าที่ที่นี่ค่ะ" if same else text)
     assert f"คุณเป็นคนละคนกับ{desk.officer}" in briefs[0]
 

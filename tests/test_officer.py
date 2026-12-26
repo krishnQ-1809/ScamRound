@@ -237,4 +237,4 @@ def test_station_still_knows_the_real_officer_from_an_earlier_call():
     name = game.calls[0].script.officer[-4:]
     ask = lambda text: dial(game, desk, said("สวัสดีค่ะ", text)).text
     assert "อยู่ที่นี่จริง" in ask(f"มีคนชื่อ{name}ไหม")
-    assert "ไม่มีเจ้าหน้าที่ชื่อ" in ask("มีคนนี้ไหม")
+    assert "ไม่มีเจ้าหน้าที่ชื่อ" in ask(f"มี{desk.officer}ไหม")

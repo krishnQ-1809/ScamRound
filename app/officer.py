@@ -286,6 +286,10 @@ def reply(
     )
 
 
+ASK_NAME = "คนที่โทรหาคุณบอกว่าชื่ออะไรคะ เดี๋ยวดิฉันตรวจให้ค่ะ"
+NO_NAME = "ต้องรู้ชื่อก่อนถึงจะตรวจให้ได้ค่ะ ลองดูอีกทีนะคะว่าตอนโทรมาเขาบอกว่าชื่ออะไร"
+
+
 @dataclass(frozen=True)
 class Desk:
     """คนรับสายของเบอร์ที่ผู้เล่นโทรไปเช็ก"""
@@ -294,7 +298,24 @@ class Desk:
     facts: str
     goodbye: str
     officer: str  # คนที่ผู้เล่นน่าจะโทรมาถามถึง
-    earlier: dict[str, str] = field(default_factory=dict)  # ชื่อคนโทรสายก่อน ๆ -> เรื่องที่สถานีรู้
+    others: dict[str, str] = field(default_factory=dict)  # ชื่อคนโทรสายอื่น -> เรื่องที่คนรับสายพูดได้
+
+    def facts_about(self, asked: str, asked_before: str) -> dict[str, str]:
+        """เรื่องของคนที่ผู้เล่นบอกชื่อแล้ว ถ้ายังไม่บอกคือยังไม่รู้ว่าถามถึงใคร"""
+        about = {name: facts for name, facts in self.others.items() if mentions(asked, name)}
+        if mentions(f"{asked} {asked_before}", self.officer):
+            about = {self.officer: self.facts, **about}
+        return about
+
+
+def sound(text: str) -> str:
+    """ตัดวรรณยุกต์และตัวการันต์ รวมตัวอักษรที่ออกเสียงเหมือนกัน เพราะผู้เล่นได้ยินชื่อมา อาจสะกดไม่ตรง"""
+    text = re.sub(r"[ก-ฮ][ิุ]?์|[็-๎\s]", "", text)
+    return text.translate(str.maketrans("ณญศษฎฏฒธภฬีู", "นยสสดตททพลิุ"))
+
+
+def mentions(text: str, officer: str) -> bool:
+    return sound(RANK.sub("", officer)) in sound(text)
 
 
 def find_desk(game: Game, call_index: int, number: str) -> Desk | None:
@@ -306,7 +327,10 @@ def find_desk(game: Game, call_index: int, number: str) -> Desk | None:
     if number == game.callback:  # เบอร์นี้เป็นของโจรคนเดิม แม้จะโทรตอนสายอื่น
         for call in game.calls:
             if "callback" in call.script.dial:
-                return Desk("fake", call.script.dial["callback"], "ไม่ต้องกังวลนะคะ ทางเราดูแลให้อยู่ค่ะ สวัสดีค่ะ", call.script.officer)
+                facts, officer = call.script.dial["callback"], call.script.officer
+                names = {other.script.officer for other in game.calls} - {officer}
+                others = {name: facts.replace(officer, name) for name in names}  # ชื่อไหนก็ยืนยันให้
+                return Desk("fake", facts, "ไม่ต้องกังวลนะคะ ทางเราดูแลให้อยู่ค่ะ สวัสดีค่ะ", officer, others)
     return None
 
 
@@ -332,30 +356,31 @@ def dial(
         return Reply(text=f"สวัสดีค่ะ {station}ค่ะ {ask}", source="script", ended=False)
     last = sum(message.role == "player" for message in messages) >= MAX_DIAL_MESSAGES
     everything, messages = messages, heard_only(messages)
+    asked, asked_before = (
+        " ".join(message.text for message in part if message.role == "player") for part in (messages, before)
+    )
+    about = desk.facts_about(asked, asked_before)
+    unsaid = [call.script.officer for call in game.calls if not mentions(f"{asked} {asked_before}", call.script.officer)]
 
     def problem(answer: Spoken) -> str:
+        if any(mentions(answer.say, name) for name in unsaid):
+            return "พูดชื่อที่เขายังไม่ได้บอก"
         if not is_allowed(answer.say, game, desk.kind, messages):
             return "มีคำหรือตัวเลขที่ห้ามใช้"
         if is_caller(answer.say, game):
             return "พูดเหมือนคุณเป็นคนที่โทรหาเขา คุณเป็นแค่เวรรับสาย ให้พูดถึงคนนั้นว่าเขา"
         return REPEATED if repeats(answer.say, before + messages) else ""
 
-    asked, asked_before = (
-        " ".join(message.text for message in part if message.role == "player") for part in (messages, before)
-    )
-    named = RANK.sub("", desk.officer) in asked_before or any(
-        RANK.sub("", call.script.officer) in asked for call in game.calls
-    )
-    known = desk.facts
-    if desk.earlier:
-        known += "\nสายก่อน ๆ ของวันนี้ พูดเฉพาะเมื่อเขาถามถึงชื่อนั้น: " + " / ".join(desk.earlier.values())
-    brief = prompt.desk(desk.kind, station, known, desk.officer, named, last, before if again else [])
+    brief = prompt.desk(desk.kind, station, about, last, before if again else [])
     if generate and (answer := improvise(brief, messages, generate, problem)):
         return Reply(text=answer.say, source="ai", ended=last or answer.act == "hangup")
     if generate and generate is not busy and not last and (noise := unclear("หญิง", everything)):
         return noise
-    # บทตอบเรื่องคนที่เขาเอ่ยชื่อล่าสุด ถ้าไม่เอ่ยเลยคือถามถึงคนที่คุยอยู่
-    facts = next((facts for name, facts in desk.earlier.items() if RANK.sub("", name) in messages[-1].text), desk.facts)
+    if not about:
+        text = NO_NAME if any(ASK_NAME in message.text for message in messages) else ASK_NAME
+        return Reply(text=text, source="script", ended=last)
+    # บทตอบเรื่องคนที่เขาเพิ่งเอ่ยชื่อก่อน
+    facts = next((facts for name, facts in about.items() if mentions(messages[-1].text, name)), next(iter(about.values())))
     told = any(facts in message.text for message in messages)
     if any(facts in message.text for message in before):
         facts = f"ตามที่บอกไปก่อนหน้านี้นะคะ {facts}"

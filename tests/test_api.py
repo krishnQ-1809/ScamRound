@@ -147,7 +147,8 @@ def test_station_greets_first_then_answers_about_each_call():
     game = start()
     station = game["phone"]["station"]["phone"]
     assert game["phone"]["station"]["name"] in dial(game, station).json()["text"]
-    answers = {dial(game, station, index, messages=[player("มีชื่อนี้ไหม")]).json()["text"] for index in range(3)}
+    asks = [player(f"มี{call['officer']}ไหม") for call in game["calls"]]
+    answers = {dial(game, station, index, messages=[ask]).json()["text"] for index, ask in enumerate(asks)}
     assert len(answers) == 3
     assert dial(game, station, messages=[player("ก")] * 11).status_code == 422
     assert "ก่อนหน้านี้" in dial(game, station, before=[player("มีชื่อนี้ไหม")]).json()["text"]
