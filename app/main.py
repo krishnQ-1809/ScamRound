@@ -23,6 +23,12 @@ class ChatRequest(BaseModel):
     messages: Annotated[list[Message], Field(min_length=1, max_length=14)]
 
 
+class DialRequest(BaseModel):
+    game_id: str
+    call_index: int
+    number: str
+
+
 class SummaryRequest(BaseModel):
     game_id: str
     records: Annotated[list[CallRecord], Field(max_length=3)]
@@ -32,6 +38,11 @@ def found(game: Game | None) -> Game:
     if game is None:
         raise HTTPException(404, "ไม่พบเกมนี้")
     return game
+
+
+def check_call(game: Game, call_index: int) -> None:
+    if not 0 <= call_index < len(game.calls):
+        raise HTTPException(422, "ไม่มีสายนี้")
 
 
 def check_messages(messages: list[Message]) -> None:
@@ -87,10 +98,19 @@ def new_game(request: GameRequest) -> dict:
 @app.post("/api/chat")
 def chat(request: ChatRequest) -> Reply:
     game = found(games.find_game(request.game_id))
-    if not 0 <= request.call_index < len(game.calls):
-        raise HTTPException(422, "ไม่มีสายนี้")
+    check_call(game, request.call_index)
     check_messages(request.messages)
     return officer.reply(game, request.call_index, request.messages)
+
+
+@app.post("/api/dial")
+def dial(request: DialRequest) -> dict:
+    game = found(games.find_game(request.game_id))
+    check_call(game, request.call_index)
+    text = officer.dial(game, request.call_index, request.number)
+    if text is None:
+        raise HTTPException(404, "ไม่มีเบอร์นี้")
+    return {"text": text}
 
 
 @app.post("/api/summary")

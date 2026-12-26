@@ -59,7 +59,7 @@ def fill(item: dict, persona: Persona, caller: str, callback: str, officer: str)
         "pull_why": pull.why if pull else "",
         "lost": f"{persona.lost:,}",
         "fee": f"{persona.fee:,}",
-        "balance": f"{persona.balance:,}",
+        "fee_number": str(persona.fee),
         "otp": persona.card.otp,
         "officer": officer,
         "callback": callback,
@@ -85,7 +85,7 @@ def find_game(game_id: str) -> Game | None:
         item = SCRIPTS[name]
         officer = names[item["voice"]].pop()
         calls.append(Call(script=fill(item, persona, caller, callback, officer)))
-    return Game(id=game_id, persona=persona, calls=calls)
+    return Game(id=game_id, persona=persona, calls=calls, callback=callback)
 
 
 def random_game(character: str) -> Game | None:

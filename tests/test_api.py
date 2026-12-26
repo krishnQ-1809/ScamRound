@@ -34,7 +34,7 @@ def finish(game: dict, first: list[dict]):
 def test_game_does_not_reveal_answers():
     for character in PERSONAS:
         raw = client.post("/api/game", json={"character": character}).text
-        for secret in ("kind", "clues", "brief", "real_", "fake_", "fallback", "hook", "fee", "pulls", "voice"):
+        for secret in ("kind", "clues", "brief", "real_", "fake_", "fallback", "hook", "fee", "pulls", "voice", "dial", "transfer", "callback"):
             assert f'"{secret}' not in raw
 
 
@@ -127,6 +127,26 @@ def test_summary_reports_leaks_from_player_only():
         {"text": messages[2]["text"], "leaked": ["national_id", "otp"], "wrong": []},
         {"text": wrong_otp, "leaked": [], "wrong": ["otp"]},
     ]
+
+
+def dial(game: dict, number: str, call_index: int = 0):
+    body = {"game_id": game["game_id"], "call_index": call_index, "number": number}
+    return client.post("/api/dial", json=body)
+
+
+def test_station_answers_about_each_call():
+    game = start()
+    station = game["phone"]["station"]["phone"]
+    answers = {dial(game, station, index).json()["text"] for index in range(3)}
+    assert len(answers) == 3
+
+
+def test_bad_dials_are_refused():
+    game = start()
+    station = game["phone"]["station"]["phone"]
+    assert dial(game, "0X-XXX-0000").status_code == 404
+    assert dial(game, station, 3).status_code == 422
+    assert dial({"game_id": "nope"}, station).status_code == 404
 
 
 def test_summary_needs_every_call():

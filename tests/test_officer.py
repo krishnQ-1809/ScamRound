@@ -6,7 +6,7 @@ import pytest
 
 from app.games import CALLS, OFFICERS, ORDERS, PERSONAS, SCRIPTS, find_game
 from app.models import Message
-from app.officer import reply
+from app.officer import dial, reply
 
 STATIC = Path(__file__).parent.parent / "app/static"
 FACES = (STATIC / "faces.svg").read_text(encoding="utf-8")
@@ -53,6 +53,28 @@ def test_key_lines_end_replies_one_and_three():
         assert reply(GAME, 0, talk(n)).text.endswith(SCRIPT.key_lines[n])
 
 
+def test_money_is_asked_for_once_after_the_third_reply():
+    asked = [reply(GAME, 0, talk(n)).transfer for n in range(1, 7)]
+    assert [bool(item) for item in asked] == [False, False, True, False, False, False]
+    assert asked[2].amount == GAME.persona.fee
+
+
+def test_station_knows_who_really_called():
+    for script_id, script in SCRIPTS.items():
+        game = game_starting_with(script_id)
+        text = dial(game, 0, game.persona.station.phone)
+        denied = "ไม่มีเจ้าหน้าที่ชื่อ" in text or "ไม่ได้โทรหาใคร" in text
+        assert denied == (script["kind"] == "fake")
+
+
+def test_number_sent_by_the_scammer_always_vouches_for_the_scammer():
+    game = game_starting_with("fake_callback")
+    number = re.search(r"0X-XXX-\d{4}", game.calls[0].script.sms[1][0].text)[0]
+    for call_index in range(CALLS):  # เบอร์ยังค้างอยู่ใน SMS ตอนสายถัดไป
+        assert "ตัวจริงแน่นอน" in dial(game, call_index, number)
+    assert dial(game_starting_with("fake_refund"), 0, "0X-XXX-0000") is None
+
+
 def test_only_sixth_reply_ends_call():
     assert [reply(GAME, 0, talk(n)).ended for n in range(1, 7)] == [False] * 5 + [True]
 
@@ -75,8 +97,10 @@ def test_script_is_complete(character, script_id):
         assert clue.quote and clue.why and clue.quote in said[clue.reply - 1]
     if script.kind == "fake":
         assert any(clue.quote == person.pulls[script_id].line for clue in script.clues)
+        assert script.transfer.after == 3 and script.transfer.amount in (person.fee, None)
         assert "โอนมาก่อน" in said[2] or "โอนเงิน" in said[2] or "วางเงิน" in said[2]
     else:  # ตัวจริงต้องไม่ขอข้อมูลหรือเงิน ไม่งั้นเฉลยจะผิด
+        assert script.transfer is None
         for word in ("OTP", "รหัส", "เลขบัตร", "เลขบัญชี", "โอน"):
             assert word not in " ".join(said)
 
@@ -131,7 +155,7 @@ def test_character_details_agree(person):
     assert any(f"{person.balance:,}.00" in sms.text for sms in person.inbox)
     assert person.fee <= person.balance  # มีเงินพอให้โดนหลอกซ้ำ
     otp_sms = scripts_of(person.id)["fake_refund"].sms[2][0].text
-    assert f"โอนเงินออก {person.balance:,} บาท" in otp_sms  # รหัสนี้กวาดหมดบัญชี
+    assert "โอนเงินออกทั้งบัญชี" in otp_sms
     left = person.balance
     for item in person.transactions:
         left -= item.amount

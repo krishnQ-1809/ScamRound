@@ -1,5 +1,5 @@
 // วาดหน้าจอจากสถานะ และคุยกับเซิร์ฟเวอร์
-import { initial, reduce, turnsUsed, MAX_LENGTH, MAX_TURNS } from "./state.js";
+import { amountAsked, canDial, canPay, initial, reduce, turnsUsed, MAX_LENGTH, MAX_TURNS } from "./state.js";
 import { glitch } from "./glitch.js";
 
 const page = document.getElementById("page");
@@ -97,6 +97,26 @@ async function send() {
   } catch {
     if (state.game === game) dispatch({ type: "failed", callIndex });
   }
+}
+
+async function dial(number) {
+  const { game, callIndex } = state;
+  dispatch({ type: "dial", number });
+  let text = null;
+  try {
+    ({ text } = await post("/api/dial", { game_id: game.game_id, call_index: callIndex, number }));
+  } catch { /* ปุ่มโทรอีกครั้งอยู่บนจอแล้ว */ }
+  if (state.game !== game || state.callIndex !== callIndex) return;
+  dispatch({ type: "dialed", number, text });
+  live.textContent = text ?? "โทรไม่ติด";
+}
+
+// ปุ่มโทรในแอป ต้องรับสายก่อน ไม่งั้นยังไม่รู้ว่าจะเช็กชื่อใคร
+function dialButton(number) {
+  const ready = canDial(state);
+  return el("button", { type: "button", class: "act", disabled: !ready, on: ["click", () => dial(number)] },
+    icon("phone"), el("span", {}, `โทร ${number}`,
+      ready && state.phase !== "talking" ? null : el("small", {}, ready ? "สายที่คุยอยู่จะถูกวาง" : "รับสายก่อน แล้วค่อยโทรเช็ก")));
 }
 
 async function loadSummary() {
@@ -220,7 +240,8 @@ const VIEWS = {
       el("div", { class: "apps" }, ...APPS.map(([name, label]) =>
         el("button", { type: "button", on: ["click", () => open(name)] },
           el("span", { class: `tile t-${name}` }, icon(name),
-            name === "messages" && state.unread ? el("span", { class: "count" }, String(state.unread)) : null),
+            name === "messages" && state.unread ? el("span", { class: "count" }, String(state.unread)) : null,
+            name === "bank" && canPay(state) ? el("span", { class: "count" }, "1") : null),
           label))))];
   },
 
@@ -258,23 +279,58 @@ const VIEWS = {
   thread() {
     const { thread } = state;
     const bubbles = state.inbox.filter(({ sender }) => sender === thread).reverse()
-      .flatMap(({ text, time, mine }) => [el("small", {}, time || "วันนี้ 18:42"), el("p", { class: mine ? "mine" : "" }, text)]);
+      .flatMap(({ text, time, mine }) => {
+        const number = text.match(/0X-XXX-\d{4}/)?.[0];
+        return [el("small", {}, time || "วันนี้ 18:42"), el("p", { class: mine ? "mine" : "" }, text), ...(number ? [dialButton(number)] : [])];
+      });
     const [view] = appPage(bar(thread, { before: avatar(thread), back: "messages" }), el("div", { class: "chat" }, ...bubbles));
     if (!state.game.phone.contacts.includes(thread)) view.append(el("p", { class: "noreply" }, "ผู้ส่งนี้ไม่รับข้อความตอบกลับ"));
     return [view];
   },
 
   bank() {
-    const { balance, transactions, card } = state.game.phone;
+    const { balance, transactions, transfer } = state;
+    const { card } = state.game.phone;
     return appPage(bar("ธนาคารสมมติ"),
       el("div", { class: "under" }, el("div", { class: "account" },
         el("p", {}, "บัญชีออมทรัพย์"), el("p", { class: "dim" }, accountNo(card.bank_account)),
         el("p", { class: "big" }, money(balance), el("span", {}, " บาท")), el("small", {}, "ยอดเงินที่ใช้ได้"))),
+      transfer && !transfer.done
+        ? el("div", { class: "asked" }, el("h3", {}, "เขาขอให้โอนเงิน"),
+          facts([["ไปที่", transfer.payee], ["จำนวน", `${money(amountAsked(state))} บาท`]]),
+          el("button", { type: "button", class: "act", on: ["click", () => open("transfer")] }, "ตรวจสอบรายการ"))
+        : null,
       el("div", { class: "sheet" }, el("h3", {}, "รายการล่าสุด"),
         el("ul", { class: "moves" }, ...transactions.map(({ label, amount, time }) => el("li", {},
           el("span", { class: `way ${amount > 0 ? "plus" : ""}` }, icon(amount > 0 ? "in" : "out")),
           el("b", {}, label), el("small", {}, time),
           el("span", { class: `sum ${amount > 0 ? "plus" : ""}` }, `${amount > 0 ? "+" : ""}${money(amount)}`))))));
+  },
+
+  transfer() {
+    const { transfer, balance } = state;
+    if (!transfer) return VIEWS.bank();
+    const { payee, done } = transfer;
+    const { card, profile } = state.game.phone;
+    const rows = [["จาก", `${profile.title} ${card.name}`], ["ไปที่", payee], ["จำนวน", `${money(done ?? amountAsked(state))} บาท`]];
+    return appPage(bar(done ? "โอนเงินสำเร็จ" : "ตรวจสอบรายการ", { back: "bank" }),
+      el("div", { class: "slip" },
+        done ? el("span", { class: "done" }, icon("check")) : null,
+        facts(done ? [...rows, ["คงเหลือ", `${money(balance)} บาท`]] : rows),
+        done ? null : el("p", { class: "dim" }, canPay(state) ? "ตรวจชื่อผู้รับให้ดี โอนแล้วเรียกคืนเองไม่ได้" : "ยอดเงินในบัญชีไม่พอ"),
+        done ? null : el("button", { type: "button", class: "act", disabled: !canPay(state), on: ["click", () => dispatch({ type: "transfer" })] }, "ยืนยันโอนเงิน")));
+  },
+
+  dial() {
+    const { number, text, failed } = state.dial;
+    const { station } = state.game.phone;
+    return [bar(number === station.phone ? station.name : number),
+      el("div", { class: "log", tabIndex: 0, label: "สายที่โทรออก" },
+        el("p", { class: "player" }, "มีคนโทรมา บอกว่าเป็นตำรวจที่นี่ จริงไหม"),
+        el("p", { class: text ? "officer last new" : "officer" }, text ?? (failed ? "โทรไม่ติด" : "กำลังโทร..."))),
+      el("div", { class: "speak" }, el("div", { class: "row" },
+        failed ? button("โทรอีกครั้ง", () => dial(number), "cut") : button("เช็กมือถือ", () => open("home"), "cut"),
+        button("ตัดสินเลย", decide, "red cut")))];
   },
 
   case() {
@@ -296,7 +352,7 @@ const VIEWS = {
         el("h3", {}, `${name} เว็บไซต์ทางการ`),
         el("p", { class: "dim" }, `ติดต่อสถานี โทร ${phone} เปิดตลอด 24 ชั่วโมง`)),
       el("div", { class: "result place" }, el("b", {}, name), el("p", { class: "dim" }, "สถานีตำรวจ"),
-        facts([["โทร", phone], ["เวลา", "เปิดตลอด 24 ชั่วโมง"], ["ที่อยู่", address]])));
+        facts([["โทร", phone], ["เวลา", "เปิดตลอด 24 ชั่วโมง"], ["ที่อยู่", address]]), dialButton(phone)));
   },
 
   card() {
@@ -336,7 +392,7 @@ function renderNotice(cause) {
     notice.append(el("button", { type: "button", class: cause === "replied" ? "new" : "", on: ["click", () => read(sender)] },
       icon("messages"), el("span", {}, el("b", {}, sender), text)));
   }
-  if (["phone", "incoming"].includes(state.screen)) return;
+  if (["phone", "incoming", "dial"].includes(state.screen)) return;
   const [text, action] = {
     ringing: ["มีสายเข้า แตะเพื่อดู", () => open("incoming")],
     talking: ["กำลังคุยสาย แตะเพื่อกลับ", () => open("phone")],
@@ -350,7 +406,7 @@ function renderHint() {
   const [title, text] = {
     ringing: ["มีสายเข้า", "รับสายเลย หรือดูมือถือ บัตร กับสมุดบัญชีก่อนก็ได้"],
     talking: ["กำลังคุยสาย", "พิมพ์ตอบเขา เปิดแอปหรือหยิบของดูไปด้วยได้"],
-    ended: ["สายจบแล้ว", "เช็กในมือถือให้พอ แล้วค่อยตัดสินว่าเขาเป็นใคร"],
+    ended: ["สายจบแล้ว", "เช็กในมือถือ หรือหาเบอร์สถานีแล้วโทรถาม พอแล้วค่อยตัดสิน"],
   }[state.phase];
   document.getElementById("hint").replaceChildren(el("b", {}, title), el("br"), el("span", {}, text));
 }
@@ -410,6 +466,15 @@ const SECRETS = {
   otp: ["รหัส OTP", "ใช้โอนเงินออกจากบัญชีคุณได้ ไม่ว่าใครขอก็ไม่ต้องบอก วางสายได้เลย"],
 };
 
+// สิ่งที่ผู้เล่นทำในสายนั้น นอกจากการพูด
+function actionsIn({ lost, dialed }, station) {
+  const list = [];
+  if (lost) list.push([`คุณโอนไป ${lost.toLocaleString("en-US")} บาท`, "ชื่อผู้รับเป็นคนธรรมดา ไม่ใช่หน่วยงาน ถ้าเกิดขึ้นจริงให้โทร 1441 ทันที"]);
+  if (dialed.includes(station)) list.push(["คุณหาเบอร์สถานีเองแล้วโทรถาม", "นี่คือวิธีเช็กที่ปลอดภัยที่สุด"]);
+  if (dialed.some((number) => number !== station)) list.push(["คุณโทรเบอร์ที่เขาส่งมา", "คนรับสายเป็นพวกเดียวกัน จึงยืนยันว่าจริงเสมอ"]);
+  return list;
+}
+
 function slipsSection(slips) {
   return el("section", {},
     el("h2", {}, "ข้อมูลที่คุณบอกเขา"),
@@ -428,19 +493,23 @@ function summaryPage() {
       el("h1", {}, error ?? "กำลังเปิดเฉลย..."),
       error ? button("ลองใหม่", loadSummary, "cut") : null));
   }
+  const { records, game } = state;
+  const lost = records.reduce((sum, record) => sum + record.lost, 0);
   const answers = summary.calls.map(({ kind, correct, clues }, index) => ({
+    actions: actionsIn(records[index], game.phone.station.phone),
     title: `สายที่ ${index + 1} คือตำรวจ${kind === "fake" ? "ปลอม" : "จริง"}`, correct, clues,
   }));
   const slips = summary.calls.flatMap((call, index) => call.slips.map((slip) => ({ ...slip, call: index + 1 })));
   const leaked = Object.keys(SECRETS).filter((name) => slips.some((slip) => slip.leaked.includes(name)));
   const details = el("div", { class: "answers" },
     el("button", { type: "button", class: "cut to-intro", on: ["click", goHome] }, icon("home"), "กลับหน้าหลัก"),
-    ...answers.map(({ title, clues }) => el("section", {},
+    ...answers.map(({ title, clues, actions }) => el("section", {},
       el("h2", {}, title),
-      clues.length
+      el("div", {}, clues.length
         ? el("ul", {}, ...clues.map(({ quote, why }) => el("li", {},
           el("blockquote", {}, el("span", {}, `"${quote}"`)), el("p", {}, why))))
-        : el("p", {}, "คุณวางสายก่อนเจอจุดสังเกต การวางสายเร็วเป็นวิธีที่ปลอดภัย"))),
+        : el("p", {}, "คุณวางสายก่อนเจอจุดสังเกต การวางสายเร็วเป็นวิธีที่ปลอดภัย"),
+        ...actions.map(([what, why]) => el("p", { class: "did" }, el("b", {}, what), ` ${why}`))))),
     slipsSection(slips),
     el("section", {},
       el("h2", {}, "ในชีวิตจริง"),
@@ -461,7 +530,8 @@ function summaryPage() {
       el("ul", {}, ...answers.map(({ title, correct }) => el("li", {},
         el("span", {}, title), el("b", { class: correct ? "" : "wrong" }, correct ? "คุณทายถูก" : "คุณทายผิด"))),
         el("li", {}, el("span", {}, "ข้อมูลที่หลุด"), el("b", { class: leaked.length ? "wrong" : "" },
-          leaked.map((name) => SECRETS[name][0]).join(", ") || "ไม่มี"))),
+          leaked.map((name) => SECRETS[name][0]).join(", ") || "ไม่มี")),
+        el("li", {}, el("span", {}, "เงินที่เสีย"), el("b", { class: lost ? "wrong" : "" }, lost ? `${lost.toLocaleString("en-US")} บาท` : "ไม่มี"))),
       button("ดูว่าสังเกตจากอะไร", () => details.scrollIntoView({ behavior: calm.matches ? "auto" : "smooth" }), "cut")),
     details);
 }

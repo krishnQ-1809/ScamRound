@@ -190,12 +190,12 @@ body[data-mode="choose"] .scene { display: none; }
 /* แต่ละแอปมีสีของตัวเอง ใช้ทั้งไอคอน แถบบนสุด และหัวแอป */
 .t-phone { --app: #23804f; }
 .t-messages { --app: #1a66c9; }
-.t-bank, [data-app="bank"] { --app: #0c6b62; }
+.t-bank, [data-app="bank"], [data-app="transfer"] { --app: #0c6b62; }
 .t-case, [data-app="case"] { --app: #7c1f24; }
 .t-search { --app: #f7f5f2; --on: #1f1f1f; }
 .t-card, [data-app="card"] { --app: #2b3587; }
 [data-app="messages"], [data-app="thread"], [data-app="search"] { --app: #fff; --on: #1f1f1f; }
-[data-app="phone"] { --app: #182023; }
+[data-app="phone"], [data-app="dial"] { --app: #182023; }
 
 #notice { background: var(--app, #0c1214); }
 #notice button { position: relative; display: grid; grid-template-columns: 44px 1fr; align-items: center; gap: 0 12px; width: calc(100% - 16px); min-height: 56px; margin: 4px 8px 8px; padding: 8px 12px 8px 0; color: #fff; border: 0; text-align: left; line-height: 1.45; font-size: 15px; background: #223036; }
@@ -270,6 +270,18 @@ body[data-mode="choose"] .scene { display: none; }
 .moves b { font-weight: 400; }
 .moves small { grid-column: 2; }
 .moves .sum { grid-column: 3; grid-row: 1 / 3; font-weight: 700; }
+
+.asked { margin: 18px 16px 0; padding: 16px 18px; border: 2px solid #b8621b; border-radius: 14px; }
+.asked dl, .slip dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; margin: 10px 0 16px; }
+:is(.asked, .slip) dt { color: #5f6368; } :is(.asked, .slip) dd { margin: 0; text-align: right; font-weight: 700; }
+.slip { padding: 24px 18px; }
+.slip .done { display: grid; place-items: center; width: 64px; height: 64px; margin: 0 auto 20px; border-radius: 50%; background: #0b7a3e; color: #fff; }
+.slip .done svg { width: 36px; height: 36px; }
+.app .act { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 50px; margin-top: 14px; padding: 6px 16px; border: 0; border-radius: 12px; background: #0c6b62; color: #fff; font-weight: 700; line-height: 1.4; }
+.app .act:disabled { background: #e4e6e9; color: #5f6368; }
+.app .act svg { width: 20px; height: 20px; }
+.app .act small { display: block; margin: 0; font-weight: 400; color: inherit; }
+.chat .act { align-self: flex-start; width: auto; margin-top: 6px; }
 
 /* แจ้งความ */
 .report { padding: 16px 18px; border-bottom: 8px solid #f1f2f4; }
@@ -433,6 +445,8 @@ dialog h2 { margin: 6px 0 28px; font-size: clamp(34px, 3.9vw, 60px); line-height
 .answers section ul { display: grid; gap: 40px; }
 .answers p { max-width: 34em; color: #d3d1cc; }
 .answers li p + p { margin-top: 12px; }
+.answers .did { margin-top: 32px; padding: 14px 18px; background: #12191c; }
+.answers .did + .did { margin-top: 12px; }
 .answers blockquote { margin: 0 0 14px 10px; font-size: clamp(20px, 1.9vw, 28px); font-weight: 700; line-height: 1.75; }
 .summary blockquote span { margin-left: -10px; background: var(--white); color: #050809; }
 .answers .advice { font-size: clamp(20px, 1.9vw, 28px); font-weight: 700; line-height: 1.6; color: var(--white); }

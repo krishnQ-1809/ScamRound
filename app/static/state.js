@@ -10,13 +10,17 @@ export function initial(game) {
     deciding: false, // กำลังเปิดหน้าถามว่าจริงหรือปลอม
     phase: "ringing", // ringing → talking → ended → (สายถัดไป หรือ summary)
     callIndex: 0,
-    records: game.calls.map(() => ({ messages: [], verdict: null })),
+    records: game.calls.map(() => ({ messages: [], verdict: null, lost: 0, dialed: [] })),
     draft: "",
     pending: false,
     error: null,
     inbox: game.phone.inbox,
     unread: 0,
     thread: null, // กำลังอ่านข้อความของใคร
+    balance: game.phone.balance,
+    transactions: game.phone.transactions,
+    transfer: null, // คำขอโอนเงินของสายนี้ done คือโอนไปแล้ว
+    dial: null, // เบอร์ที่กำลังโทรเช็ก และคำตอบ
     held: null, // ของใกล้ตัวที่หยิบอยู่: "id" หรือ "book"
     summary: null,
   };
@@ -26,6 +30,15 @@ export function turnsUsed(state) {
   const { messages } = state.records[state.callIndex];
   return messages.filter((message) => message.role === "player").length;
 }
+
+export const canDial = ({ phase }) => phase === "talking" || phase === "ended";
+
+// เขาขอทั้งบัญชี (amount ว่าง) หรือขอตามจำนวน
+export const amountAsked = ({ transfer, balance }) => transfer.amount ?? balance;
+export const canPay = (state) =>
+  Boolean(state.transfer) && !state.transfer.done && amountAsked(state) > 0 && amountAsked(state) <= state.balance;
+
+const baht = (amount) => amount.toLocaleString("en-US", { minimumFractionDigits: 2 });
 
 function withInbox(inbox) {
   return { inbox, unread: inbox.filter((sms) => sms.fresh).length };
@@ -86,12 +99,13 @@ export function reduce(state, action) {
 
     case "replied": {
       if (!state.pending || action.callIndex !== state.callIndex) return state;
-      const { text, sms, ended } = action.reply;
+      const { text, sms, transfer, ended } = action.reply;
       return {
         ...state,
         records: addMessage(state, "officer", text),
         pending: false,
         phase: ended ? "ended" : "talking",
+        transfer: transfer ?? state.transfer,
         ...withInbox([
           ...sms.map((item) => ({ ...item, fresh: state.screen !== "thread" || state.thread !== item.sender })),
           ...state.inbox,
@@ -115,6 +129,44 @@ export function reduce(state, action) {
       if (state.phase !== "talking") return state;
       return { ...state, phase: "ended", pending: false, draft: "", error: null, screen: "phone", held: null, deciding: true };
 
+    case "transfer": {
+      if (!canPay(state)) return state;
+      const amount = amountAsked(state);
+      const balance = state.balance - amount;
+      const { payee } = state.transfer;
+      const account = state.game.phone.card.bank_account.slice(5, 9);
+      const text = `เงินออก ${baht(amount)} บาท จากบัญชี x-${account} คงเหลือ ${baht(balance)} บาท`;
+      return {
+        ...state,
+        balance,
+        transactions: [{ label: `โอนให้ ${payee}`, amount: -amount, time: "วันนี้ 18:42" }, ...state.transactions],
+        transfer: { ...state.transfer, done: amount },
+        records: updateRecord(state, ({ lost }) => ({ lost: lost + amount })),
+        ...withInbox([{ sender: "ธนาคารสมมติ", text, fresh: true }, ...state.inbox]),
+      };
+    }
+
+    case "dial": { // โทรออกได้ทีละสาย สายเดิมจึงวางไปเอง
+      if (!canDial(state)) return state;
+      const { number } = action;
+      return {
+        ...state,
+        phase: "ended",
+        pending: false,
+        draft: "",
+        error: null,
+        held: null,
+        deciding: false,
+        screen: "dial",
+        dial: { number, text: null, failed: false },
+        records: updateRecord(state, ({ dialed }) => ({ dialed: [...new Set([...dialed, number])] })),
+      };
+    }
+
+    case "dialed": // text ว่าง = โทรไม่ติด
+      if (!state.dial || state.dial.number !== action.number) return state;
+      return { ...state, dial: { ...state.dial, text: action.text, failed: !action.text } };
+
     case "decide":
       return state.phase === "ended" ? { ...state, held: null, deciding: true } : state;
 
@@ -125,12 +177,11 @@ export function reduce(state, action) {
       if (state.phase !== "ended") return state;
       const records = updateRecord(state, () => ({ verdict: action.verdict }));
       const last = state.callIndex === state.records.length - 1;
+      const closed = { ...state, records, deciding: false, transfer: null, dial: null };
       return last
-        ? { ...state, records, deciding: false, phase: "summary" }
+        ? { ...closed, phase: "summary" }
         : {
-            ...state,
-            records,
-            deciding: false,
+            ...closed,
             phase: "ringing",
             screen: "incoming",
             callIndex: state.callIndex + 1,

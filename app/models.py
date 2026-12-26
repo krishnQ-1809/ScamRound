@@ -100,6 +100,14 @@ class Clue(BaseModel):
     why: str
 
 
+class Transfer(BaseModel):
+    """คำขอให้โอนเงิน after คือหลังคำตอบครั้งที่เท่าไร"""
+
+    after: int
+    amount: int | None  # None = ทั้งบัญชี
+    payee: str
+
+
 class Script(BaseModel):
     id: str
     kind: Kind
@@ -108,6 +116,8 @@ class Script(BaseModel):
     fallback: list[str]
     key_lines: dict[int, str]
     sms: dict[int, list[Sms]]
+    transfer: Transfer | None = None  # ตัวจริงไม่มี
+    dial: dict[Literal["official", "callback"], str]  # คำตอบเมื่อผู้เล่นโทรเช็ก
     clues: list[Clue]
 
 
@@ -119,6 +129,7 @@ class Game(BaseModel):
     id: str
     persona: Persona
     calls: list[Call]
+    callback: str  # เบอร์ที่โจรส่งมาให้โทรเช็ก
 
 
 class Message(BaseModel):
@@ -130,6 +141,7 @@ class Reply(BaseModel):
     text: str
     source: Literal["ai", "script"]
     sms: list[Sms]
+    transfer: Transfer | None
     ended: bool
 
 
