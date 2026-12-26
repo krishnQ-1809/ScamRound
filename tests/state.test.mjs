@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { canDial, canPay, initial, reduce } from "../app/static/state.js";
+import { canDial, canPay, dialMessages, initial, reduce } from "../app/static/state.js";
 
 const game = (calls = 1) => ({
   game_id: "g",
@@ -59,7 +59,7 @@ test("opening an app keeps the call going", () => {
 });
 
 test("sms stays unread until its thread is opened", () => {
-  let s = run(talking(), ...say("ค่ะ"), replied({ sms: [{ sender: "ธนาคาร", text: "รหัส" }] }));
+  let s = run(talking(), ...say("ค่ะ"), replied(), { type: "sms", sms: [{ sender: "ธนาคาร", text: "รหัส" }] });
   assert.equal(s.unread, 1);
   assert.equal(s.inbox[0].sender, "ธนาคาร");
   s = run(s, { type: "open", screen: "messages" });
@@ -73,18 +73,18 @@ test("sms stays unread until its thread is opened", () => {
 
 test("sms for the thread on screen counts as read", () => {
   const s = run(talking(), ...say("ค่ะ"), { type: "read", sender: "ธนาคาร" },
-    replied({ sms: [{ sender: "ธนาคาร", text: "รหัส" }] }));
+    replied(), { type: "sms", sms: [{ sender: "ธนาคาร", text: "รหัส" }] });
   assert.equal(s.unread, 0);
 });
 
 test("things on the desk can be picked up during a call, one at a time", () => {
   let s = run(talking(), { type: "hold", thing: "id" });
-  assert.equal(s.held, "id");
+  assert.equal(s.thing, "id");
   assert.equal(s.phase, "talking");
   s = run(s, { type: "hold", thing: "book" });
-  assert.equal(s.held, "book");
-  assert.equal(run(s, { type: "hold", thing: "book" }).held, null);
-  assert.equal(run(s, { type: "hangup" }).held, null);
+  assert.equal(s.thing, "book");
+  assert.equal(run(s, { type: "hold", thing: "book" }).thing, null);
+  assert.equal(run(s, { type: "hangup" }).thing, null);
 });
 
 test("a reply after hanging up is ignored", () => {
@@ -169,23 +169,57 @@ test("money lost in one call stays lost in the next, and the request is gone", (
   assert.deepEqual(s.records.map((r) => r.lost), [300, 0]);
 });
 
-test("dialing out hangs up the call and remembers each number once", () => {
-  let s = run(talking(), ...say("ค่ะ"), { type: "dial", number: "A" });
-  assert.equal(s.phase, "ended");
+const desk = (text, count = 1, extra = {}) => ({ type: "dialReplied", callIndex: 0, count, reply: { text, source: "ai", ended: false, ...extra } });
+const askDesk = (text) => [{ type: "dialDraft", text }, { type: "dialSend" }];
+
+test("dialing out puts the caller on hold and comes back to the same call", () => {
+  let s = run(talking(), { type: "draft", text: "ยังพิมพ์ไม่จบ" }, { type: "dial", number: "A" });
+  assert.equal(s.phase, "talking");
   assert.equal(s.screen, "dial");
-  assert.equal(s.pending, false);
-  assert.equal(reduce(s, replied()), s);
-  s = run(s, { type: "dialed", number: "A", text: "ไม่มีชื่อนี้" }, { type: "dial", number: "A" });
-  assert.equal(s.dial.text, null);
-  assert.deepEqual(s.records[0].dialed, ["A"]);
+  s = run(s, desk("สวัสดีค่ะ"), ...askDesk("มีชื่อนี้ไหม"), desk("ไม่มีค่ะ"));
+  assert.deepEqual(dialMessages(s).map((m) => m.text), ["สวัสดีค่ะ", "มีชื่อนี้ไหม", "ไม่มีค่ะ"]);
+  assert.equal(s.records[0].messages.length, 1); // ไม่ปนกับสายหลัก
+  s = run(s, { type: "dialEnd" });
+  assert.equal(s.screen, "phone");
+  assert.equal(s.draft, "ยังพิมพ์ไม่จบ");
+  s = run(s, ...say("กลับมาแล้ว"), replied(), ...say("ค่ะ"));
+  assert.deepEqual(s.records[0].messages.map((m) => Boolean(m.held)), [false, true, false, false]);
 });
 
-test("an answer from another number is ignored, and no answer can be retried", () => {
-  let s = run(talking(), { type: "dial", number: "A" });
-  assert.equal(reduce(s, { type: "dialed", number: "B", text: "ครับ" }), s);
-  s = run(s, { type: "dialed", number: "A", text: null });
+test("the caller's answer still arrives while on hold", () => {
+  const s = run(talking(), ...say("ค่ะ"), { type: "dial", number: "A" }, replied({ ended: true }));
+  assert.equal(s.records[0].messages.length, 3);
+  assert.equal(s.phase, "ended");
+  assert.equal(s.screen, "dial");
+});
+
+test("opening the phone app during a check call shows the check call", () => {
+  const s = run(talking(), { type: "dial", number: "A" }, { type: "open", screen: "home" }, { type: "open", screen: "phone" });
+  assert.equal(s.screen, "dial");
+});
+
+test("a late answer from a check call that was hung up is ignored", () => {
+  let s = run(talking(), { type: "dial", number: "A" }, { type: "dialEnd" });
+  assert.equal(reduce(s, desk("สวัสดีค่ะ")), s);
+  s = run(s, { type: "dial", number: "A" });
+  assert.equal(reduce(s, desk("สวัสดีค่ะ", 1)), s);
+  assert.equal(dialMessages(run(s, desk("สวัสดีค่ะ", 2))).length, 1);
+});
+
+test("a check call that does not connect can be dialed again, and a lost question comes back", () => {
+  let s = run(talking(), { type: "dial", number: "A" }, { type: "dialFailed", callIndex: 0, count: 1 });
   assert.equal(s.dial.failed, true);
   assert.equal(canDial(s), true);
+  s = run(s, { type: "dial", number: "A" }, desk("สวัสดีค่ะ", 2), ...askDesk("มีไหม"), { type: "dialFailed", callIndex: 0, count: 2 });
+  assert.equal(s.dial.draft, "มีไหม");
+  assert.equal(dialMessages(s).length, 1);
+});
+
+test("the verdict closes the check call", () => {
+  const s = run(talking(2), { type: "hangup" }, { type: "check" }, { type: "dial", number: "A" }, { type: "decide" }, { type: "verdict", verdict: "fake" });
+  assert.equal(s.dial, null);
+  assert.equal(s.held, false);
+  assert.equal(s.callIndex, 1);
 });
 
 test("the player cannot dial out before answering", () => {

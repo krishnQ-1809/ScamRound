@@ -138,16 +138,30 @@ def test_summary_reports_leaks_from_player_only():
     ]
 
 
-def dial(game: dict, number: str, call_index: int = 0):
-    body = {"game_id": game["game_id"], "call_index": call_index, "number": number}
+def dial(game: dict, number: str, call_index: int = 0, **extra):
+    body = {"game_id": game["game_id"], "call_index": call_index, "number": number, **extra}
     return client.post("/api/dial", json=body)
 
 
-def test_station_answers_about_each_call():
+def test_station_greets_first_then_answers_about_each_call():
     game = start()
     station = game["phone"]["station"]["phone"]
-    answers = {dial(game, station, index).json()["text"] for index in range(3)}
+    assert game["phone"]["station"]["name"] in dial(game, station).json()["text"]
+    answers = {dial(game, station, index, messages=[player("มีชื่อนี้ไหม")]).json()["text"] for index in range(3)}
     assert len(answers) == 3
+    assert dial(game, station, messages=[player("ก")] * 11).status_code == 422
+
+
+def test_what_is_told_to_the_accomplice_counts_as_leaked():
+    game = start()
+    station, card = game["phone"]["station"]["phone"], game["phone"]["card"]
+    callback = main.games.find_game(game["game_id"]).callback
+    told = [player(f"รหัส {card['otp']}")]
+    for number, leaked in ((station, []), (callback, [["otp"]])):
+        records = [{"messages": HANG_UP, "verdict": "fake"}] * 3
+        records[0] = {**records[0], "dials": [{"number": number, "messages": told}]}
+        result = client.post("/api/summary", json={"game_id": game["game_id"], "records": records}).json()
+        assert [slip["leaked"] for slip in result["calls"][0]["slips"]] == leaked
 
 
 def test_bad_dials_are_refused():
@@ -171,7 +185,7 @@ def test_page_and_security_header():
     assert client.get("/healthz").json() == {"ok": True}
 
 
-HEARD = '{"say": "ได้ยินแล้ว", "act": "none", "notes": []}'
+HEARD = '{"say": "ได้ยินแล้ว", "sms": "", "act": "none", "notes": []}'
 
 
 def ask_ai(game: dict, ai: bool = True, **headers):

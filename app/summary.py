@@ -29,6 +29,11 @@ def find_clues(messages: list[Message], script: Script) -> list[Clue]:
     return clues
 
 
+def heard_by_scammer(game: Game, record: CallRecord) -> list[Message]:
+    """คำพูดในสาย รวมที่พูดกับพวกเดียวกันตอนโทรไปเช็ก ไม่รวมที่พูดกับสถานีจริง"""
+    return record.messages + [m for dialed in record.dials if dialed.number == game.callback for m in dialed.messages]
+
+
 def build(game: Game, records: list[CallRecord]) -> Summary:
     results = []
     for call, record in zip(game.calls, records, strict=True):
@@ -37,7 +42,7 @@ def build(game: Game, records: list[CallRecord]) -> Summary:
                 kind=call.script.kind,
                 correct=record.verdict == call.script.kind,
                 clues=find_clues(record.messages, call.script),
-                slips=find_slips(record.messages, game.persona.card),
+                slips=find_slips(heard_by_scammer(game, record), game.persona.card),
             )
         )
     return Summary(

@@ -34,6 +34,8 @@ class DialRequest(BaseModel):
     game_id: str
     call_index: int
     number: str
+    messages: Annotated[list[Message], Field(max_length=MAX_MESSAGES)] = []  # ว่างคือเพิ่งโทรติด
+    ai: bool = False
 
 
 class SummaryRequest(BaseModel):
@@ -56,6 +58,13 @@ def address(http: Request) -> str:
 def check_call(game: Game, call_index: int) -> None:
     if not 0 <= call_index < len(game.calls):
         raise HTTPException(422, "ไม่มีสายนี้")
+
+
+def speaker(http: Request, ai: bool) -> officer.Generate | None:
+    """None คือผู้เล่นเลือกคุยตามบท"""
+    if not ai:
+        return None
+    return generate if generate and limiter.allow(address(http)) else officer.busy
 
 
 def check_messages(messages: list[Message], limit: int) -> None:
@@ -119,20 +128,21 @@ def chat(request: ChatRequest, http: Request) -> Reply:
     game = found(games.find_game(request.game_id))
     check_call(game, request.call_index)
     check_messages(request.messages, officer.MAX_AI_MESSAGES if request.ai else officer.MAX_PLAYER_MESSAGES)
-    speak = None
-    if request.ai:
-        speak = generate if generate and limiter.allow(address(http)) else officer.busy
-    return officer.reply(game, request.call_index, request.messages, speak)
+    return officer.reply(game, request.call_index, request.messages, speaker(http, request.ai))
 
 
 @app.post("/api/dial")
-def dial(request: DialRequest) -> dict:
+def dial(request: DialRequest, http: Request) -> Reply:
+    """โทรออกไปเช็ก ครั้งแรกส่งบทสนทนาว่างมาเพื่อฟังคำทักทาย"""
     game = found(games.find_game(request.game_id))
     check_call(game, request.call_index)
-    text = officer.dial(game, request.call_index, request.number)
-    if text is None:
+    desk = officer.find_desk(game, request.call_index, request.number)
+    if desk is None:
         raise HTTPException(404, "ไม่มีเบอร์นี้")
-    return {"text": text}
+    if not request.messages:
+        return officer.dial(game, desk, [])
+    check_messages(request.messages, officer.MAX_DIAL_MESSAGES)
+    return officer.dial(game, desk, request.messages, speaker(http, request.ai))
 
 
 @app.post("/api/summary")

@@ -6,7 +6,7 @@ import pytest
 
 from app.games import CALLS, OFFICERS, ORDERS, PERSONAS, SCRIPTS, find_game
 from app.models import Message
-from app.officer import dial, reply
+from app.officer import find_desk, reply
 
 STATIC = Path(__file__).parent.parent / "app/static"
 FACES = (STATIC / "faces.svg").read_text(encoding="utf-8")
@@ -62,7 +62,7 @@ def test_money_is_asked_for_once_after_the_third_reply():
 def test_station_knows_who_really_called():
     for script_id, script in SCRIPTS.items():
         game = game_starting_with(script_id)
-        text = dial(game, 0, game.persona.station.phone)
+        text = find_desk(game, 0, game.persona.station.phone).facts
         denied = "ไม่มีเจ้าหน้าที่ชื่อ" in text or "ไม่ได้โทรหาใคร" in text
         assert denied == (script["kind"] == "fake")
 
@@ -71,8 +71,8 @@ def test_number_sent_by_the_scammer_always_vouches_for_the_scammer():
     game = game_starting_with("fake_callback")
     number = re.search(r"0X-XXX-\d{4}", game.calls[0].script.sms[1][0].text)[0]
     for call_index in range(CALLS):  # เบอร์ยังค้างอยู่ใน SMS ตอนสายถัดไป
-        assert "ตัวจริงแน่นอน" in dial(game, call_index, number)
-    assert dial(game_starting_with("fake_refund"), 0, "0X-XXX-0000") is None
+        assert "ตัวจริงแน่นอน" in find_desk(game, call_index, number).facts
+    assert find_desk(game_starting_with("fake_refund"), 0, "0X-XXX-0000") is None
 
 
 def test_only_sixth_reply_ends_call():

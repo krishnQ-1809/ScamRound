@@ -11,7 +11,7 @@ export function initial(game, ai = false) {
     deciding: false, // กำลังเปิดหน้าถามว่าจริงหรือปลอม
     phase: "ringing", // ringing → talking → ended → (สายถัดไป หรือ summary)
     callIndex: 0,
-    records: game.calls.map(() => ({ messages: [], verdict: null, lost: 0, dialed: [], scripted: 0 })),
+    records: game.calls.map(() => ({ messages: [], verdict: null, lost: 0, dials: [], scripted: 0 })),
     draft: "",
     pending: false,
     error: null,
@@ -21,8 +21,9 @@ export function initial(game, ai = false) {
     balance: game.phone.balance,
     transactions: game.phone.transactions,
     transfer: null, // คำขอโอนเงินของสายนี้ done คือโอนไปแล้ว
-    dial: null, // เบอร์ที่กำลังโทรเช็ก และคำตอบ
-    held: null, // ของใกล้ตัวที่หยิบอยู่: "id" หรือ "book"
+    dial: null, // สายที่กำลังโทรออก สายเดิมถูกพักไว้ บทสนทนาอยู่ใน records[].dials
+    held: false,
+    thing: null, // ของใกล้ตัวที่หยิบอยู่: "id" หรือ "book"
     summary: null,
   };
 }
@@ -51,8 +52,20 @@ function updateRecord(state, change) {
   );
 }
 
-function addMessage(state, role, text) {
-  return updateRecord(state, (record) => ({ messages: [...record.messages, { role, text }] }));
+function addMessage(state, role, text, extra = {}) {
+  return updateRecord(state, (record) => ({ messages: [...record.messages, { role, text, ...extra }] }));
+}
+
+export const dialMessages = ({ records, callIndex }) => records[callIndex].dials.at(-1)?.messages ?? [];
+// นับสายโทรออก ใช้ทิ้งคำตอบที่มาช้าของสายที่วางไปแล้ว
+export const dialCount = ({ records, callIndex }) => records[callIndex].dials.length;
+const isLive = (state, { callIndex, count }) =>
+  Boolean(state.dial?.pending) && callIndex === state.callIndex && count === dialCount(state);
+
+function updateDial(state, change) {
+  return updateRecord(state, ({ dials }) => ({
+    dials: dials.map((dial, index) => (index === dials.length - 1 ? { ...dial, messages: change(dial.messages) } : dial)),
+  }));
 }
 
 export function reduce(state, action) {
@@ -69,7 +82,7 @@ export function reduce(state, action) {
     }
 
     case "open":
-      return { ...state, screen: action.screen };
+      return { ...state, screen: action.screen === "phone" && state.dial ? "dial" : action.screen };
 
     case "read":
       return {
@@ -80,7 +93,7 @@ export function reduce(state, action) {
       };
 
     case "hold": // หยิบของขึ้นมา หยิบซ้ำคือวางลง
-      return { ...state, held: state.held === action.thing ? null : action.thing };
+      return { ...state, thing: state.thing === action.thing ? null : action.thing };
 
     case "draft":
       return { ...state, draft: action.text, error: null };
@@ -91,7 +104,8 @@ export function reduce(state, action) {
       if (!text || text.length > MAX_LENGTH) return state;
       return {
         ...state,
-        records: addMessage(state, "player", text),
+        records: addMessage(state, "player", text, state.held ? { held: true } : {}),
+        held: false,
         draft: "",
         pending: true,
         error: null,
@@ -100,22 +114,27 @@ export function reduce(state, action) {
 
     case "replied": {
       if (!state.pending || action.callIndex !== state.callIndex) return state;
-      const { text, source, act, notes, sms, transfer, ended } = action.reply;
+      const { text, source, act, notes, wrote, transfer, ended } = action.reply;
       return {
         ...state,
         records: updateRecord(state, ({ messages, scripted }) => ({
-          messages: [...messages, { role: "officer", text, act, notes }],
+          messages: [...messages, { role: "officer", text, act, notes, wrote }],
           scripted: scripted + (source === "script" ? 1 : 0),
         })),
         pending: false,
         phase: ended ? "ended" : "talking",
         transfer: transfer ?? state.transfer,
+      };
+    }
+
+    case "sms": // มาหลังคำพูดครู่หนึ่ง เหมือนข้อความจริง
+      return {
+        ...state,
         ...withInbox([
-          ...sms.map((item) => ({ ...item, fresh: state.screen !== "thread" || state.thread !== item.sender })),
+          ...action.sms.map((item) => ({ ...item, fresh: state.screen !== "thread" || state.thread !== item.sender })),
           ...state.inbox,
         ]),
       };
-    }
 
     case "failed": {
       if (!state.pending || action.callIndex !== state.callIndex) return state;
@@ -131,7 +150,7 @@ export function reduce(state, action) {
 
     case "hangup":
       if (state.phase !== "talking") return state;
-      return { ...state, phase: "ended", pending: false, draft: "", error: null, screen: "phone", held: null, deciding: true };
+      return { ...state, phase: "ended", pending: false, draft: "", error: null, screen: "phone", thing: null, deciding: true };
 
     case "transfer": {
       if (!canPay(state)) return state;
@@ -150,29 +169,60 @@ export function reduce(state, action) {
       };
     }
 
-    case "dial": { // โทรออกได้ทีละสาย สายเดิมจึงวางไปเอง
+    case "dial": { // สายเดิมพักไว้ ถ้ากำลังโทรออกอยู่แล้ว สายนั้นวางไปเอง
       if (!canDial(state)) return state;
       const { number } = action;
       return {
         ...state,
-        phase: "ended",
-        pending: false,
-        draft: "",
-        error: null,
-        held: null,
+        thing: null,
         deciding: false,
         screen: "dial",
-        dial: { number, text: null, failed: false },
-        records: updateRecord(state, ({ dialed }) => ({ dialed: [...new Set([...dialed, number])] })),
+        dial: { number, draft: "", pending: true, error: null, failed: false, ended: false },
+        held: state.held || state.phase === "talking",
+        records: updateRecord(state, ({ dials }) => ({ dials: [...dials, { number, messages: [] }] })),
       };
     }
 
-    case "dialed": // text ว่าง = โทรไม่ติด
-      if (!state.dial || state.dial.number !== action.number) return state;
-      return { ...state, dial: { ...state.dial, text: action.text, failed: !action.text } };
+    case "dialDraft":
+      return state.dial ? { ...state, dial: { ...state.dial, draft: action.text, error: null } } : state;
+
+    case "dialSend": {
+      const { dial } = state;
+      const text = dial?.draft.trim();
+      if (!text || text.length > MAX_LENGTH || dial.pending || dial.ended || dial.failed) return state;
+      return {
+        ...state,
+        dial: { ...dial, draft: "", pending: true, error: null },
+        records: updateDial(state, (messages) => [...messages, { role: "player", text }]),
+      };
+    }
+
+    case "dialReplied": {
+      if (!isLive(state, action)) return state;
+      const { text, source, ended } = action.reply;
+      const greeting = !dialMessages(state).length;
+      const records = updateDial(state, (messages) => [...messages, { role: "officer", text }]);
+      const { scripted } = records[state.callIndex];
+      records[state.callIndex] = { ...records[state.callIndex], scripted: scripted + (source === "script" && !greeting ? 1 : 0) };
+      return { ...state, dial: { ...state.dial, pending: false, ended }, records };
+    }
+
+    case "dialFailed": {
+      if (!isLive(state, action)) return state;
+      const messages = dialMessages(state);
+      if (!messages.length) return { ...state, dial: { ...state.dial, pending: false, failed: true } };
+      return {
+        ...state,
+        dial: { ...state.dial, pending: false, draft: messages.at(-1).text, error: "ส่งไม่ได้ ลองกดพูดอีกครั้ง" },
+        records: updateDial(state, () => messages.slice(0, -1)),
+      };
+    }
+
+    case "dialEnd": // กลับไปสายเดิม
+      return state.dial ? { ...state, dial: null, screen: "phone" } : state;
 
     case "decide":
-      return state.phase === "ended" ? { ...state, held: null, deciding: true } : state;
+      return state.phase === "ended" ? { ...state, thing: null, dial: null, deciding: true } : state;
 
     case "check":
       return { ...state, deciding: false, screen: "home" };
@@ -181,7 +231,7 @@ export function reduce(state, action) {
       if (state.phase !== "ended") return state;
       const records = updateRecord(state, () => ({ verdict: action.verdict }));
       const last = state.callIndex === state.records.length - 1;
-      const closed = { ...state, records, deciding: false, transfer: null, dial: null };
+      const closed = { ...state, records, deciding: false, transfer: null, dial: null, held: false };
       return last
         ? { ...closed, phase: "summary" }
         : {

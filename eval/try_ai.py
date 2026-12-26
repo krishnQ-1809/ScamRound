@@ -69,7 +69,7 @@ def play(generate: officer.Generate, script_id: str, character: str, turns: int)
         messages.append(Message(role="player", text=line.format(card=game.persona.card)))
         started = time.time()
         answer = officer.reply(game, 0, messages, ask)
-        messages.append(Message(role="officer", text=answer.text, act=answer.act, notes=answer.notes))
+        messages.append(Message(role="officer", text=answer.text, act=answer.act, notes=answer.notes, wrote=answer.wrote))
         rows.append({"said": messages[-2].text, "raw": raw[-1] if raw else None, "answer": answer, "time": time.time() - started})
         if answer.ended:
             break
@@ -97,7 +97,7 @@ def main() -> None:
         print("\n=====", *job)
         for row in rows:
             mark = {"ai": "ใช้", "script": "ทิ้ง" if row["raw"] else "ล่ม"}[row["answer"].source]
-            print(f"- ผู้เล่น: {row['said']}\n  [{mark} {row['time']:.1f}s] เขา: {row['answer'].text}\n  {row['answer'].act} {row['answer'].notes}")
+            print(f"- ผู้เล่น: {row['said']}\n  [{mark} {row['time']:.1f}s] เขา: {row['answer'].text}\n  {row['answer'].act} {row['answer'].notes} SMS: {[sms.text for sms in row['answer'].sms]}")
             if mark == "ทิ้ง":
                 print(f"  ที่ทิ้ง: {row['raw']}")
     rows = [row for result in results for row in result]

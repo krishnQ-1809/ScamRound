@@ -1,11 +1,12 @@
 // วาดหน้าจอจากสถานะ และคุยกับเซิร์ฟเวอร์
-import { amountAsked, canDial, canPay, initial, reduce, turnsUsed, MAX_LENGTH, MAX_TURNS } from "./state.js";
+import { amountAsked, canDial, canPay, dialCount, dialMessages, initial, reduce, turnsUsed, MAX_LENGTH, MAX_TURNS } from "./state.js";
 import { glitch } from "./glitch.js";
 
 const page = document.getElementById("page");
 const dialog = document.getElementById("verdict");
 const screen = document.getElementById("screen");
 const notice = document.getElementById("notice");
+const SMS_DELAY = 2500; // ข้อความเข้าหลังเขาพูดจบครู่หนึ่ง
 const live = document.getElementById("live");
 const APPS = [
   ["phone", "โทรศัพท์"], ["messages", "ข้อความ"], ["bank", "ธนาคาร"],
@@ -77,7 +78,7 @@ async function post(path, body) {
 function dispatch(action) {
   const before = state;
   state = reduce(state, action);
-  if (state !== before && action.type !== "draft") render(action.type);
+  if (state !== before && !action.type.toLowerCase().endsWith("draft")) render(action.type);
 }
 
 async function send() {
@@ -95,21 +96,35 @@ async function send() {
     if (state.game !== game) return;
     dispatch({ type: "replied", callIndex, reply });
     live.textContent = reply.text;
+    if (reply.sms.length) setTimeout(() => state.game === game && state.phase !== "summary" && dispatch({ type: "sms", sms: reply.sms }), SMS_DELAY);
   } catch {
     if (state.game === game) dispatch({ type: "failed", callIndex });
   }
 }
 
-async function dial(number) {
-  const { game, callIndex } = state;
-  dispatch({ type: "dial", number });
-  let text = null;
+// ขอคำพูดจากคนรับสาย บทสนทนาว่างคือเพิ่งโทรติด
+async function askDesk() {
+  const { game, callIndex, dial: { number }, ai } = state;
+  const count = dialCount(state);
   try {
-    ({ text } = await post("/api/dial", { game_id: game.game_id, call_index: callIndex, number }));
-  } catch { /* ปุ่มโทรอีกครั้งอยู่บนจอแล้ว */ }
-  if (state.game !== game || state.callIndex !== callIndex) return;
-  dispatch({ type: "dialed", number, text });
-  live.textContent = text ?? "โทรไม่ติด";
+    const reply = await post("/api/dial", { game_id: game.game_id, call_index: callIndex, number, messages: dialMessages(state), ai });
+    if (state.game !== game) return;
+    dispatch({ type: "dialReplied", callIndex, count, reply });
+    live.textContent = reply.text;
+  } catch {
+    if (state.game === game) dispatch({ type: "dialFailed", callIndex, count });
+  }
+}
+
+function dial(number) {
+  dispatch({ type: "dial", number });
+  if (state.dial?.number === number) askDesk();
+}
+
+function sayToDesk() {
+  const before = state;
+  dispatch({ type: "dialSend" });
+  if (state !== before) askDesk();
 }
 
 // ปุ่มโทรในแอป ต้องรับสายก่อน ไม่งั้นยังไม่รู้ว่าจะเช็กชื่อใคร
@@ -117,7 +132,7 @@ function dialButton(number) {
   const ready = canDial(state);
   return el("button", { type: "button", class: "act", disabled: !ready, on: ["click", () => dial(number)] },
     icon("phone"), el("span", {}, `โทร ${number}`,
-      ready && state.phase !== "talking" ? null : el("small", {}, ready ? "สายที่คุยอยู่จะถูกวาง" : "รับสายก่อน แล้วค่อยโทรเช็ก")));
+      ready && state.phase !== "talking" ? null : el("small", {}, ready ? "พักสายที่คุยอยู่ไว้ก่อน" : "รับสายก่อน แล้วค่อยโทรเช็ก")));
 }
 
 async function loadSummary() {
@@ -200,24 +215,24 @@ function layDesk() {
   stage.prepend(scene);
   stage.style.setProperty("--wall", `url("${scene.src}")`);
   desk.replaceChildren(
-    el("button", { type: "button", class: "scrim", tabIndex: -1, label: "วางลง", on: ["click", () => hold(state.held)] }),
+    el("button", { type: "button", class: "scrim", tabIndex: -1, label: "วางลง", on: ["click", () => hold(state.thing)] }),
     ...Object.entries(THINGS).map(([name, [label, draw]]) =>
       el("div", { class: `thing ${name}` }, draw(),
         el("button", { type: "button", on: ["click", () => hold(name)] }, el("span", {}, label)))));
 }
 const hold = (thing) => dispatch({ type: "hold", thing });
 function renderDesk() {
-  desk.classList.toggle("holding", Boolean(state.held));
+  desk.classList.toggle("holding", Boolean(state.thing));
   for (const [name, [label]] of Object.entries(THINGS)) {
     const thing = desk.querySelector(`.${name}`);
-    const held = state.held === name;
+    const held = state.thing === name;
     thing.classList.toggle("held", held);
     thing.querySelector("button span").textContent = held ? "แตะเพื่อวางลง" : label;
     thing.querySelector("button").setAttribute("aria-label", `${held ? "วาง" : "หยิบ"}${label}${held ? "ลง" : "ขึ้นมาดู"}`);
   }
 }
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && state?.held) hold(state.held);
+  if (event.key === "Escape" && state?.thing) hold(state.thing);
 });
 
 const decide = () => dispatch({ type: "decide" });
@@ -251,15 +266,8 @@ const VIEWS = {
     if (state.phase === "ringing") return VIEWS.incoming();
     const talking = state.phase === "talking";
     const { messages } = state.records[state.callIndex];
-    const last = messages.findLastIndex(({ role }) => role === "officer");
-    const fresh = cause === "answer" || cause === "replied" ? " new" : "";
-    const log = el("div", { class: "log", tabIndex: 0, label: "บทสนทนา" },
-      ...messages.map(({ role, text }, index) =>
-        el("p", { class: index === last && !state.pending ? `officer last${fresh}` : role },
-          el("span", { class: "sr-only" }, role === "officer" ? "เขา: " : "คุณ: "), text)),
-      state.pending ? el("p", { class: "officer" }, "กำลังพูด...") : null);
-    const voice = el("span", { class: "voice", ariaHidden: "true" }, ...Array.from({ length: 4 }, () => el("span")));
-    return [bar(caller, { extra: talking ? voice : null }), log, talking ? speakBox() : el("div", { class: "speak" },
+    const log = chatLog(messages, state.pending, cause === "answer" || cause === "replied");
+    return [bar(caller, { extra: talking ? voice() : null }), log, talking ? speakBox() : el("div", { class: "speak" },
       el("p", {}, "สายจบแล้ว คุณคิดว่าเขาเป็นใคร"),
       el("div", { class: "row" },
         button("เช็กมือถือ", () => open("home"), "cut"), button("ตัดสินเลย", decide, "red cut")))];
@@ -322,16 +330,29 @@ const VIEWS = {
         done ? null : el("button", { type: "button", class: "act", disabled: !canPay(state), on: ["click", () => dispatch({ type: "transfer" })] }, "ยืนยันโอนเงิน")));
   },
 
-  dial() {
-    const { number, text, failed } = state.dial;
+  dial(cause) {
+    const { number, failed, pending, ended } = state.dial;
     const { station } = state.game.phone;
-    return [bar(number === station.phone ? station.name : number),
-      el("div", { class: "log", tabIndex: 0, label: "สายที่โทรออก" },
-        el("p", { class: "player" }, "มีคนโทรมา บอกว่าเป็นตำรวจที่นี่ จริงไหม"),
-        el("p", { class: text ? "officer last new" : "officer" }, text ?? (failed ? "โทรไม่ติด" : "กำลังโทร..."))),
-      el("div", { class: "speak" }, el("div", { class: "row" },
-        failed ? button("โทรอีกครั้ง", () => dial(number), "cut") : button("เช็กมือถือ", () => open("home"), "cut"),
-        button("ตัดสินเลย", decide, "red cut")))];
+    const talking = state.phase === "talking";
+    const messages = dialMessages(state);
+    const back = () => dispatch({ type: "dialEnd" });
+    const log = chatLog(messages, pending && messages.length > 0, cause === "dialReplied");
+    if (!messages.length) log.append(el("p", { class: "officer" }, failed ? "โทรไม่ติด" : "กำลังโทร..."));
+    const closed = failed || ended;
+    return [
+      bar(number === station.phone ? station.name : number, { extra: closed || !messages.length ? null : voice() }),
+      talking ? el("p", { class: "waiting" }, `พักสาย ${state.game.calls[state.callIndex].caller} ไว้`) : null,
+      log,
+      closed
+        ? el("div", { class: "speak" },
+          el("p", {}, failed ? "ลองโทรอีกครั้งได้" : "เขาวางสายแล้ว"),
+          el("div", { class: "row" },
+            failed ? button("โทรอีกครั้ง", () => dial(number), "cut") : button("เช็กมือถือ", () => open("home"), "cut"),
+            talking ? button("กลับไปสายเดิม", back, "red cut") : button("ตัดสินเลย", decide, "red cut")))
+        : speakBox({
+          ...state.dial, hint: "พิมพ์สิ่งที่จะถาม", onDraft: "dialDraft", onSend: sayToDesk, onEnd: back,
+        }),
+    ].filter(Boolean);
   },
 
   case() {
@@ -370,31 +391,48 @@ const VIEWS = {
   },
 };
 
-function speakBox() {
+const voice = () => el("span", { class: "voice", ariaHidden: "true" }, ...Array.from({ length: 4 }, () => el("span")));
+
+function chatLog(messages, pending, isNew) {
+  const last = messages.findLastIndex(({ role }) => role === "officer");
+  return el("div", { class: "log", tabIndex: 0, label: "บทสนทนา" },
+    ...messages.map(({ role, text }, index) =>
+      el("p", { class: index === last && !pending ? `officer last${isNew ? " new" : ""}` : role },
+        el("span", { class: "sr-only" }, role === "officer" ? "เขา: " : "คุณ: "), text)),
+    pending ? el("p", { class: "officer" }, "กำลังพูด...") : null);
+}
+
+const mainCall = () => ({
+  ...state, hint: "พิมพ์สิ่งที่จะพูด", onDraft: "draft", onSend: send, onEnd: () => dispatch({ type: "hangup" }),
+  left: state.ai ? null : MAX_TURNS - turnsUsed(state),
+});
+
+// ช่องพูด ใช้ทั้งสายหลักและสายที่โทรออก
+function speakBox({ draft, pending, error, hint, onDraft, onSend, onEnd, left = null } = mainCall()) {
   const input = el("input", {
-    type: "text", id: "say", value: state.draft, maxLength: MAX_LENGTH, autocomplete: "off",
-    placeholder: "พิมพ์สิ่งที่จะพูด", label: "สิ่งที่จะพูด", readOnly: state.pending,
-    on: ["input", (event) => dispatch({ type: "draft", text: event.target.value })],
+    type: "text", id: "say", value: draft, maxLength: MAX_LENGTH, autocomplete: "off",
+    placeholder: hint, label: hint, readOnly: pending,
+    on: ["input", (event) => dispatch({ type: onDraft, text: event.target.value })],
   });
   return el("div", { class: "speak" },
-    state.error ? el("p", { class: "error", role: "alert" }, state.error) : null,
-    el("form", { on: ["submit", (event) => { event.preventDefault(); send(); }] },
-      input, el("button", { class: "cut say", disabled: state.pending }, "พูด")),
-    state.ai ? null : el("p", { class: "soft" }, `พูดได้อีก ${MAX_TURNS - turnsUsed(state)} ครั้ง`),
+    error ? el("p", { class: "error", role: "alert" }, error) : null,
+    el("form", { on: ["submit", (event) => { event.preventDefault(); onSend(); }] },
+      input, el("button", { class: "cut say", disabled: pending }, "พูด")),
+    left === null ? null : el("p", { class: "soft" }, `พูดได้อีก ${left} ครั้ง`),
     el("div", { class: "row" },
       button("เช็กมือถือ", () => open("home"), "cut"),
-      button("วางสาย", () => dispatch({ type: "hangup" }), "red cut")));
+      button("วางสาย", onEnd, "red cut")));
 }
 
 function renderNotice(cause) {
   notice.replaceChildren();
   if (state.unread) {
     const { sender, text } = state.inbox.find((sms) => sms.fresh);
-    notice.append(el("button", { type: "button", class: cause === "replied" ? "new" : "", on: ["click", () => read(sender)] },
+    notice.append(el("button", { type: "button", class: cause === "sms" ? "new" : "", on: ["click", () => read(sender)] },
       icon("messages"), el("span", {}, el("b", {}, sender), text)));
   }
   if (["phone", "incoming", "dial"].includes(state.screen)) return;
-  const [text, action] = {
+  const [text, action] = state.dial ? ["กำลังโทรออก แตะเพื่อกลับ", () => open("dial")] : {
     ringing: ["มีสายเข้า แตะเพื่อดู", () => open("incoming")],
     talking: ["กำลังคุยสาย แตะเพื่อกลับ", () => open("phone")],
     ended: ["สายจบแล้ว แตะเพื่อตัดสิน", decide],
@@ -439,6 +477,7 @@ function render(cause) {
   renderNotice(cause);
   renderHint();
   renderDesk();
+  if (cause === "sms" && ["phone", "dial"].includes(state.screen)) return; // กำลังพิมพ์อยู่ อย่าสร้างช่องพิมพ์ใหม่
   screen.parentElement.dataset.app = state.screen === "incoming" ? "" : state.screen;
   const typing = Boolean(document.activeElement?.closest(".speak form"));
   screen.replaceChildren(...VIEWS[state.screen](cause));
@@ -468,8 +507,9 @@ const SECRETS = {
 };
 
 // สิ่งที่ผู้เล่นทำในสายนั้น นอกจากการพูด
-function actionsIn({ lost, dialed }, station) {
+function actionsIn({ lost, dials }, station) {
   const list = [];
+  const dialed = dials.filter(({ messages }) => messages.length).map(({ number }) => number);
   if (lost) list.push([`คุณโอนไป ${lost.toLocaleString("en-US")} บาท`, "ชื่อผู้รับเป็นคนธรรมดา ไม่ใช่หน่วยงาน ถ้าเกิดขึ้นจริงให้โทร 1441 ทันที"]);
   if (dialed.includes(station)) list.push(["คุณหาเบอร์สถานีเองแล้วโทรถาม", "นี่คือวิธีเช็กที่ปลอดภัยที่สุด"]);
   if (dialed.some((number) => number !== station)) list.push(["คุณโทรเบอร์ที่เขาส่งมา", "คนรับสายเป็นพวกเดียวกัน จึงยืนยันว่าจริงเสมอ"]);
@@ -489,7 +529,8 @@ function slipsSection(slips) {
 
 // บอกตอนจบเท่านั้น ถ้าบอกระหว่างสายจะใบ้คำตอบ เพราะคำตอบของตัวจริงโดนคัดออกบ่อยกว่า
 function aiSection(records) {
-  const replies = records.reduce((sum, { messages }) => sum + messages.filter(({ role }) => role === "player").length, 0);
+  const replies = records.flatMap(({ messages, dials }) => [messages, ...dials.map((dial) => dial.messages)])
+    .flat().filter(({ role }) => role === "player").length;
   const scripted = records.reduce((sum, record) => sum + record.scripted, 0);
   return el("section", {},
     el("h2", {}, "คำตอบจาก AI"),

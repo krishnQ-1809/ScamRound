@@ -411,6 +411,7 @@ body[data-mode="choose"] .scene { display: none; }
 .officer.last { background: var(--white); color: #050809; }
 .officer.new { animation: wipe 0.4s steps(9); }
 .player { align-self: flex-end; background: #1f4c55; clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%); }
+.waiting { padding: 7px 16px; background: #33413f; font-size: 14px; }
 .speak { padding: 10px 14px 16px; display: grid; gap: 10px; background: #182023; }
 .speak form { display: flex; gap: 8px; }
 .speak input { flex: 1; min-width: 0; padding: 0 14px; border: 1px solid #66737a; border-radius: 0; background: #0c1214; font-size: 16px; }
