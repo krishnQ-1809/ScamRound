@@ -217,6 +217,12 @@ def test_the_desk_never_says_a_name_it_was_not_told(name, which):
         assert answers == [ASK_NAME, NO_NAME, desk.facts]
 
 
+def test_the_desk_does_not_judge_before_it_knows_the_name():
+    game, desk = desk_of("real_received", "real")
+    said = lambda brief, seen: spoken("เขาชื่ออะไรคะ" if "ให้ถามชื่อก่อน" in brief else "มีคนแอบอ้างเป็นตำรวจโทรหาคุณนะคะ")  # noqa: E731
+    assert ask(game, desk, ["มีตำรวจโทรมา"], said)[0].text == "เขาชื่ออะไรคะ"
+
+
 @pytest.mark.parametrize(("text", "officer", "same"), [
     ("ชื่ออนันครับ", "จ่าสิบตำรวจอนันต์", True), ("หมวดวารีย์", "พันตำรวจตรีหญิงวารี", True),
     ("ชื่ออรฎา", "ร้อยตำรวจเอกหญิงอรดา", True), ("ชื่อสมชาย", "ร้อยตำรวจเอกหญิงอรดา", False),

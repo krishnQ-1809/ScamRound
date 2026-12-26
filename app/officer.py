@@ -365,6 +365,8 @@ def dial(
     def problem(answer: Spoken) -> str:
         if any(mentions(answer.say, name) for name in unsaid):
             return "พูดชื่อที่เขายังไม่ได้บอก"
+        if not about and re.search(r"แอบอ้าง|มิจฉาชีพ", answer.say):
+            return "พูดเหมือนคนที่โทรมาเป็นตัวปลอม คุณยังไม่รู้ว่าเป็นใคร ให้ถามชื่อก่อน"
         if not is_allowed(answer.say, game, desk.kind, messages):
             return "มีคำหรือตัวเลขที่ห้ามใช้"
         if is_caller(answer.say, game):
