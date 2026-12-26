@@ -1,6 +1,7 @@
 """เทสต์ส่วน AI ด้วยคำตอบปลอม ไม่เรียก Gemini จริง"""
 
 import json
+import re
 
 import httpx
 import pytest
@@ -9,9 +10,9 @@ from app.gemini import make_generate, with_spare
 from app.games import ORDERS, PERSONAS, SCRIPTS, find_game
 from app.limits import DAY, Limiter
 from app.models import CallRecord, Message
-from app.officer import MAX_AI_MESSAGES, RANK, busy, dial, find_desk, is_allowed, reply
-from app.prompt import build, hide_numbers
-from app.summary import find_clues
+from app.officer import MAX_AI_MESSAGES, NOISES, RANK, busy, dial, find_desk, heard_only, is_allowed, reply
+from app.prompt import build, hide_numbers, pull_number
+from app.summary import find_clues, find_slips, heard_by_scammer
 
 
 def game_of(script_id: str, character: str = "thongbai"):
@@ -61,12 +62,13 @@ def test_brief_is_filled_in_and_holds_no_secrets(character, script_id):
 def test_brief_holds_facts_not_ready_made_lines(character, script_id):
     """AI ลอกประโยคที่เขียนไว้มาพูดทั้งประโยคโดยไม่ดูจังหวะ ใบบทจึงต้องไม่มีให้ลอก"""
     game = game_of(script_id, character)
-    brief = brief_of(game, "ค่ะ", "ค่ะ")
+    brief = brief_of(game, "ค่ะ", "ค่ะ", "ค่ะ")
     assert game.persona.hook not in brief
     for pull in game.persona.pulls.values():
         assert pull.line not in brief and "ใช้" in pull.idea
     if script_id in game.persona.pulls:
-        assert game.persona.pulls[script_id].idea in brief
+        idea = game.persona.pulls[script_id].idea
+        assert idea in brief and idea not in brief_of(game, "ค่ะ", "ค่ะ")  # คุยกันสักพักก่อนถึงพูดเรื่องส่วนตัว
 
 
 def test_ai_says_what_it_likes_until_someone_hangs_up():
@@ -113,7 +115,7 @@ def test_the_code_comes_from_the_bank_and_the_number_from_the_game():
 ])
 def test_unsafe_sms_is_never_sent(name, sms):
     game, answer = one_sms(name, sms)
-    assert answer.source == "script" and sms not in str(answer.sms)
+    assert answer.source == "noise" and not answer.sms
 
 
 @pytest.mark.parametrize("number", ["02-xxx-xxxx", "02-XXX-XXXX", "081-234-5678", "0X-XXX-1234"])
@@ -197,7 +199,7 @@ def test_the_desk_asks_for_the_name_only_once(said, named):
 
 def test_the_real_desk_never_asks_for_money_or_secrets():
     game, desk = desk_of("fake_refund", "real")
-    assert ask(game, desk, ["ฮัลโหล"], lambda brief, seen: spoken("บอกเลขบัตรมาค่ะ"))[0].text == desk.facts
+    assert ask(game, desk, ["ฮัลโหล"], lambda brief, seen: spoken("บอกเลขบัตรมาค่ะ"))[0].source == "noise"
 
 
 def test_the_accomplice_does_not_mention_what_the_caller_has_not():
@@ -232,6 +234,66 @@ def test_clues_quote_what_the_ai_really_said():
     assert [(c.quote, c.why) for c in clues] == [("ได้เงินคืนแล้วครับ", script.clues[0].why)]
 
 
+def test_the_clue_is_the_line_that_says_it_even_if_noted_too_early():
+    game = game_of("fake_laundering")
+    lines = iter([spoken("ขอเวลาสักครู่นะครับ", notes=[1]), spoken("ชื่อคุณไปอยู่ในคดีฟอกเงินครับ")])
+    messages, _ = play(game, ["ค่ะ", "ค่ะ"], lambda brief, seen: next(lines))
+    assert find_clues(messages, game.calls[0].script)[0].quote == "ชื่อคุณไปอยู่ในคดีฟอกเงินครับ"
+
+
+@pytest.mark.parametrize("name", SCRIPTS)
+def test_the_words_to_look_for_fit_the_script_and_not_small_talk(name):
+    script = game_of(name).calls[0].script
+    for clue in script.clues:
+        if clue.words:
+            assert re.search(clue.words, clue.quote)
+            for text in ("สวัสดีครับ สะดวกคุยไหมครับ", "ดิฉันโทรมาสอบถามเรื่องคดีค่ะ", "อยากได้เงินคืนไหมครับ"):
+                assert not re.search(clue.words, text)
+
+
+def test_the_personal_clue_waits_until_they_have_talked():
+    for name in ("fake_refund", "fake_laundering", "fake_callback"):
+        game = next(g for c in PERSONAS if pull_number(g := game_of(name, c), g.calls[0].script))
+        number = pull_number(game, game.calls[0].script)
+        sign = f"{number}. {game.calls[0].script.clues[number - 1].sign}"
+        assert sign not in brief_of(game, "ค่ะ") and sign in brief_of(game, "ค่ะ", "ค่ะ", "ค่ะ")
+        says = lambda brief, seen: spoken("ครับ", notes=[number])  # noqa: E731
+        messages, answers = play(game, ["ค่ะ"] * 3, says)
+        assert [number in a.notes for a in answers] == [False, False, True]
+        assert "คุณพูดไปแล้ว ไม่ต้องยกมาซ้ำ" in build(game, game.calls[0].script, [*messages, Message(role="player", text="ค่ะ")])
+
+
+def test_ai_gives_up_on_what_it_asked_three_times():
+    game, script = game_of("fake_refund"), game_of("fake_refund").calls[0].script
+    ask, other = Message(role="officer", text="ขอเลขบัญชีครับ"), Message(role="officer", text="ครับ")
+    no = Message(role="player", text="ไม่ให้")
+    assert "เลขบัญชี: พูดถึงไป 3 ครั้งแล้ว" in build(game, script, [other, *[no, ask] * 3, no])
+    assert "เลขบัญชี: ยังไม่ได้" in build(game, script, [other, *[no, ask] * 3, *[no, other] * 4, no])  # นานแล้วลองใหม่ได้
+
+
+def test_an_unclear_line_is_not_heard_by_ai_or_counted():
+    game = game_of("fake_refund")
+    secret = f"บัญชี {game.persona.card.bank_account}"
+    messages, answers = play(game, [secret], lambda brief, seen: "พัง")
+    assert answers[0].source == "noise" and heard_only(messages) == messages[:1]
+    record = CallRecord(messages=messages, verdict="fake")
+    assert not find_slips(heard_by_scammer(game, record), game.persona.card)
+    seen = []
+    messages.append(Message(role="player", text=secret))
+    answer = reply(game, 0, messages, lambda brief, history: seen.extend(history) or spoken("ได้แล้วครับ"))
+    assert answer.source == "ai" and [m.role for m in seen] == ["officer", "player"]
+    assert find_slips(heard_by_scammer(game, CallRecord(messages=messages, verdict="fake")), game.persona.card)
+
+
+def test_almost_the_same_sentence_is_asked_again():
+    first, second = "ทางเราตรวจสอบเรื่องของคุณอยู่นะครับ", "ทางเราตรวจสอบเรื่องของคุณอยู่ครับ"
+    tries, game = [], game_of("fake_refund")
+    said = lambda brief, seen: tries.append(brief) or spoken(first if len(tries) == 1 else second)  # noqa: E731
+    _, answers = play(game, ["ค่ะ", "ค่ะ"], said)
+    assert [a.text for a in answers] == [first, second] and answers[1].source == "ai"  # ซ้ำอีกก็ยังดีกว่าไม่ตอบ
+    assert len(tries) == 3 and "ซ้ำกับที่พูดไปแล้ว" in tries[2]
+
+
 @pytest.mark.parametrize("script_id", SCRIPTS)
 def test_when_ai_is_down_the_whole_script_is_played(script_id):
     game = game_of(script_id)
@@ -251,16 +313,17 @@ def test_when_ai_goes_down_midway_the_script_skips_what_is_done():
             return answer
         raise RuntimeError("ล่ม")
 
-    _, answers = play(game, ["ค่ะ"] * 5, tired)
-    assert [a.text for a in answers[2:]] == script.fallback[3:]
+    _, answers = play(game, ["ค่ะ"] * 7, tired)
+    assert [a.source for a in answers[2:]] == ["noise"] * 2 + ["script"] * 3
+    assert [a.text for a in answers[4:]] == script.fallback[3:]
     assert answers[-1].ended and not any(a.sms or a.transfer for a in answers[2:])
 
 
 def test_the_script_does_not_retell_what_the_ai_already_said():
     game = game_of("real_received")
     answers = iter([spoken("ยังไม่มีอะไรคืบหน้าค่ะ", notes=[1])])
-    _, played = play(game, ["ค่ะ", "ค่ะ"], lambda brief, seen: next(answers))
-    assert played[1].text == game.calls[0].script.fallback[1]
+    _, played = play(game, ["ค่ะ"] * 4, lambda brief, seen: next(answers))
+    assert played[3].text == game.calls[0].script.fallback[1]
 
 
 @pytest.mark.parametrize("bad", ["ไม่ใช่ JSON", spoken("ผมเป็น AI"), spoken("ครับ", "fly")])
@@ -305,7 +368,7 @@ def test_broken_answers_are_thrown_away(text):
         game = game_of(name)
         assert not is_allowed(text, game, game.calls[0].script.kind)
         answer = reply(game, 0, talk(game, "ใครคะ"), lambda brief, messages: spoken(text))
-        assert answer.source == "script" and answer.text.startswith(game.calls[0].script.fallback[0])
+        assert answer.source == "noise" and answer.text in NOISES
 
 
 @pytest.mark.parametrize("text", ["ขอรหัส OTP หน่อย", "บอกเลขบัตรมา", "โอนมาก่อน", "เลขบัญชีอะไร"])
@@ -366,7 +429,7 @@ def test_ai_failure_uses_the_script_and_logs_no_chat(error, caplog):
         raise error
 
     game = game_of("real_received")
-    assert reply(game, 0, talk(game, "คำลับ"), fail).source == "script"
+    assert reply(game, 0, talk(game, "คำลับ"), fail).source == "noise"
     assert "คำลับ" not in caplog.text and type(error).__name__ in caplog.text
 
 

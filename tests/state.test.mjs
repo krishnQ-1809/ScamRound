@@ -227,3 +227,17 @@ test("the player cannot dial out before answering", () => {
   assert.equal(canDial(s), false);
   assert.equal(run(s, { type: "dial", number: "A" }), s);
 });
+
+test("words the caller could not hear go back into the box", () => {
+  const noise = { type: "replied", callIndex: 0, reply: { text: "ไม่ชัดค่ะ", sms: [], ended: false, source: "noise" } };
+  const s = run(talking(), ...say("ใครคะ"), noise);
+  assert.equal(s.draft, "ใครคะ");
+  assert.equal(s.pending, false);
+  assert.equal(s.records[0].scripted, 0);
+  assert.equal(run(s, { type: "send" }).draft, "");
+  const answered = { type: "dialReplied", callIndex: 0, count: 1 };
+  const d = run(talking(), { type: "dial", number: "A" }, desk("สวัสดีค่ะ"), ...askDesk("มีชื่อนี้ไหม"),
+    { ...answered, reply: { text: "ไม่ชัดค่ะ", ended: false, source: "noise" } });
+  assert.equal(d.dial.draft, "มีชื่อนี้ไหม");
+  assert.equal(d.records[0].scripted, 0);
+});

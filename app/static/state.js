@@ -62,6 +62,9 @@ export const dialCount = ({ records, callIndex }) => records[callIndex].dials.le
 const isLive = (state, { callIndex, count }) =>
   Boolean(state.dial?.pending) && callIndex === state.callIndex && count === dialCount(state);
 
+// เขาได้ยินไม่ชัด คืนข้อความเดิมไว้ในช่องพิมพ์ กดพูดซ้ำได้เลย
+const lastSaid = (messages) => messages.findLast(({ role }) => role === "player")?.text ?? "";
+
 function updateDial(state, change) {
   return updateRecord(state, ({ dials }) => ({
     dials: dials.map((dial, index) => (index === dials.length - 1 ? { ...dial, messages: change(dial.messages) } : dial)),
@@ -121,6 +124,7 @@ export function reduce(state, action) {
           messages: [...messages, { role: "officer", text, act, notes, wrote }],
           scripted: scripted + (source === "script" ? 1 : 0),
         })),
+        draft: source === "noise" && !state.draft ? lastSaid(state.records[state.callIndex].messages) : state.draft,
         pending: false,
         phase: ended ? "ended" : "talking",
         transfer: transfer ?? state.transfer,
@@ -204,7 +208,8 @@ export function reduce(state, action) {
       const records = updateDial(state, (messages) => [...messages, { role: "officer", text }]);
       const { scripted } = records[state.callIndex];
       records[state.callIndex] = { ...records[state.callIndex], scripted: scripted + (source === "script" && !greeting ? 1 : 0) };
-      return { ...state, dial: { ...state.dial, pending: false, ended }, records };
+      const draft = source === "noise" && !state.dial.draft ? lastSaid(dialMessages(state)) : state.dial.draft;
+      return { ...state, dial: { ...state.dial, pending: false, ended, draft }, records };
     }
 
     case "dialFailed": {

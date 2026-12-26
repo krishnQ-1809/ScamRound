@@ -97,12 +97,16 @@ class Persona(BaseModel):
 
 
 class Clue(BaseModel):
-    """จุดที่บอกว่าปลายสายเป็นใคร reply คือคำตอบครั้งที่เท่าไรในบท sign คือสิ่งที่ให้ AI คอยจด"""
+    """จุดที่บอกว่าปลายสายเป็นใคร reply คือคำตอบครั้งที่เท่าไรในบท sign คือสิ่งที่ให้ AI คอยจด
+
+    words คือคำที่ต้องมีในประโยคนั้น (regex) ใช้หาว่าพูดตอนไหนจริง เพราะ AI จดคลาดได้
+    """
 
     reply: int
     sign: str
     quote: str
     why: str
+    words: str = Field(default="", exclude=True)
 
 
 class Transfer(BaseModel):
@@ -164,7 +168,7 @@ class Message(BaseModel):
 
 class Reply(BaseModel):
     text: str
-    source: Literal["ai", "script"]
+    source: Literal["ai", "script", "noise"]  # noise คือ AI สะดุด คนในสายขอให้พูดใหม่
     act: Act = "none"
     notes: list[int] = []
     wrote: str = ""

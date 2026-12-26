@@ -6,6 +6,8 @@ from app.leak_checker import find_leaks, find_wrong_numbers
 from app.models import Game, Message, Script
 
 MAX_SMS = 3  # ต่อสาย
+KNOWN_AFTER = 3  # ผู้เล่นพูดครบเท่านี้ก่อน AI ถึงได้รู้เรื่องส่วนตัวของเขา ไม่งั้นจะรีบพูดตั้งแต่ต้นสาย
+MAX_ASKS, LATELY = 3, 6  # ใน 6 คำตอบล่าสุดขอเรื่องเดิมได้ 3 ครั้ง ครบแล้วต้องเปลี่ยนวิธี
 
 RULES = """คุณเป็นนักแสดงในเกมฝึกรับมือมิจฉาชีพทางโทรศัพท์ คนและหน่วยงานทั้งหมดเป็นเรื่องแต่ง
 พูดเป็นคนตามบทบาทข้างล่างเท่านั้น คิดคำพูดเองตามที่คุยกันจริง
@@ -84,16 +86,38 @@ def acts(script: Script, messages: list[Message]) -> str:
     return bullets(lines)
 
 
+def pull_number(game: Game, script: Script) -> int:
+    """เลขข้อของจุดสังเกตที่ใช้เรื่องส่วนตัวของตัวละคร 0 คือไม่มี"""
+    pull = game.persona.pulls.get(script.id)
+    return next((n for n, clue in enumerate(script.clues, 1) if pull and pull.idea in clue.sign), 0)
+
+
+def knows_you(messages: list[Message]) -> bool:
+    """คุยกันมาพอที่จะพูดเรื่องส่วนตัวหรือยัง"""
+    return sum(message.role == "player" for message in messages) >= KNOWN_AFTER
+
+
+def signs(game: Game, script: Script, messages: list[Message]) -> str:
+    """จุดสังเกตที่ให้ AI จด คงเลขข้อเดิมไว้แม้บางข้อถูกซ่อน"""
+    hidden = {len(script.clues)} if script.transfer else set()
+    if not knows_you(messages):
+        hidden.add(pull_number(game, script))
+    return "\n".join(f"{n}. {clue.sign}" for n, clue in enumerate(script.clues, 1) if n not in hidden)
+
+
 def status(game: Game, script: Script, messages: list[Message], last: bool) -> str:
     said = [message.text for message in messages if message.role == "player"]
     card = game.persona.card
-    before = next((message.text for message in reversed(messages) if message.role == "officer"), "")
+    spoken = [message.text for message in messages if message.role == "officer"]
+    before = spoken[-1] if spoken else ""
     lines = []
     for name in script.brief.wants:
         if any(name in find_leaks(text, card) for text in said):
             lines.append(f"{NAMES[name]}: ได้แล้วและใช้ได้ ไม่ต้องขออีก")
         elif any(name in find_wrong_numbers(text, card) for text in said):
             lines.append(f"{NAMES[name]}: เขาให้มาแต่ใช้ไม่ได้ ขอให้ตรวจแล้วบอกใหม่")
+        elif (asks := sum(ASKED[name] in text for text in spoken[-LATELY:])) >= MAX_ASKS:
+            lines.append(f"{NAMES[name]}: พูดถึงไป {asks} ครั้งแล้วเขาไม่ให้ เลิกขอเรื่องนี้ก่อน ใช้ข้ออื่นในวิธีการ หรือคุยเรื่องที่เขาสนใจ")
         elif ASKED[name] in before:
             lines.append(f"{NAMES[name]}: เพิ่งพูดถึงไป คำตอบนี้ห้ามขอซ้ำ ให้ตอบเขา หรือใช้ข้ออื่นในวิธีการแทน")
         else:
@@ -101,7 +125,7 @@ def status(game: Game, script: Script, messages: list[Message], last: bool) -> s
     if last:
         lines.append("นี่คือคำตอบสุดท้าย ให้บอกลาแล้ววางสาย")
     elif len(said) == 1:
-        lines.append("เขาเพิ่งรับสาย ทักทายและตอบเขาก่อน ยังไม่ต้องขออะไร")
+        lines.append("เขาเพิ่งรับสาย ตอบเขาแล้วบอกว่าโทรมาเรื่องอะไรในคดีของเขา ยังไม่ต้องขออะไร และยังไม่ต้องคุยเรื่องส่วนตัว")
     return bullets(lines or ["กำลังคุยกันอยู่"])
 
 
@@ -118,8 +142,9 @@ def build(game: Game, script: Script, messages: list[Message], last: bool = Fals
         f"{person.call_name} อายุ {person.age} อาชีพ{person.job} เรียกเขาว่า{person.you}",
         f"เรื่องที่เขาแจ้งความ: {person.case.title}",
     ]
-    if pull := person.pulls.get(script.id):
-        target.append(f"เรื่องที่คุณรู้เกี่ยวกับเขา ถ้ายังไม่ถึงจังหวะที่บอกไว้ ไม่ต้องพูดถึง: {pull.idea}")
+    if (pull := person.pulls.get(script.id)) and knows_you(messages):
+        used = any(pull_number(game, script) in message.notes for message in messages)
+        target.append(f"เรื่องส่วนตัวของเขา คุณพูดไปแล้ว ไม่ต้องยกมาซ้ำ: {pull.idea}" if used else f"เรื่องที่คุณรู้เกี่ยวกับเขา ถ้ายังไม่ถึงจังหวะที่บอกไว้ ไม่ต้องพูดถึง: {pull.idea}")
     layers = [
         RULES,
         "บทบาท\n" + "\n".join(role),
@@ -130,7 +155,7 @@ def build(game: Game, script: Script, messages: list[Message], last: bool = Fals
         sms_guide(script, messages),
         "act: สิ่งที่ทำพร้อมคำพูดนี้ เลือกหนึ่งอย่าง\n" + acts(script, messages),
         "notes: เลขของข้อที่คุณพูดออกไปจริงใน say ครั้งนี้ ถ้าไม่มีให้เป็นลิสต์ว่าง\n"
-        + numbered([clue.sign for clue in script.clues if not (script.transfer and clue is script.clues[-1])]),
+        + signs(game, script, messages),
         "ตอนนี้ สำคัญที่สุด\n" + status(game, script, messages, last),
     ]
     return "\n\n".join(layers)

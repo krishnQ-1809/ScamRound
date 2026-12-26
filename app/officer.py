@@ -4,6 +4,7 @@ import logging
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 
 import httpx
 from pydantic import BaseModel, ValidationError
@@ -49,6 +50,13 @@ SPELLED = re.compile(r"(?:หนึ่ง|สอง|สาม|สี่|ห้�
 RANK = re.compile(r"^(?:ร้อย|พัน|สิบ|จ่าสิบ|ดาบ)ตำรวจ(?:ตรี|โท|เอก)?(?:หญิง)?")  # ผู้เล่นมักบอกแค่ชื่อ
 CLAIMS_SMS = re.compile(r"(?<!ต้อง)(?<!อย่า)(?<!ไม่ได้)ส่ง\S{0,20}(?:SMS|เอสเอ็มเอส|ข้อความ|รหัส|รายละเอียด)|(?:SMS|เอสเอ็มเอส|ข้อความ|รหัส)\S{0,15}ส่งไป", re.IGNORECASE)
 PHONE = re.compile(r"0[\dxX](?:[- ]?[\dxX]){6,8}(?![\dxX])")  # เบอร์ที่ AI แต่งเอง เช่น 02-xxx-xxxx
+ALIKE = 0.85  # เหมือนกันเกินนี้ถือว่าพูดซ้ำ
+REPEATED = "ซ้ำกับที่พูดไปแล้ว ให้พูดเรื่องใหม่หรือพูดด้วยคำอื่น"
+NOISE = {
+    "women": ["ขอโทษนะคะ สัญญาณไม่ค่อยดี เมื่อกี้พูดว่าอะไรนะคะ", "ยังได้ยินไม่ชัดเลยค่ะ ขออีกทีได้ไหมคะ"],
+    "men": ["เมื่อกี้สัญญาณไม่ค่อยดี พูดอีกทีได้ไหมครับ", "ยังได้ยินไม่ชัดเลยครับ ขออีกที"],
+}
+NOISES = {text for texts in NOISE.values() for text in texts}
 CODE, NUMBER = "[รหัส]", "[เบอร์]"  # AI ไม่รู้เลขจริง จึงเขียนช่องว่างไว้ให้โค้ดเติม
 
 
@@ -85,8 +93,32 @@ def busy(brief: str, messages: list[Message]) -> str:
 
 
 def repeats(text: str, messages: list[Message]) -> bool:
-    """พูดประโยคเดิมที่พูดไปแล้ว คำสั้น ๆ อย่างครับหรือค่ะพูดซ้ำได้"""
-    return len(text) > 12 and any(message.role == "officer" and message.text == text for message in messages)
+    """พูดเกือบเหมือนที่พูดไปแล้ว คำสั้น ๆ อย่างครับหรือค่ะพูดซ้ำได้"""
+    return len(text) > 12 and any(
+        SequenceMatcher(None, text, message.text, autojunk=False).ratio() >= ALIKE
+        for message in messages
+        if message.role == "officer"
+    )
+
+
+def unclear(script_officer: str, messages: list[Message]) -> Reply | None:
+    """AI สะดุด ให้คนในสายบอกว่าได้ยินไม่ชัด แล้วผู้เล่นส่งใหม่ ดีกว่าพูดบทที่ไม่เกี่ยวกับที่คุยกัน None คือสะดุดบ่อยเกินไปแล้ว"""
+    times = sum(message.text in NOISES for message in messages)
+    if times >= len(NOISE["men"]):
+        return None
+    return Reply(text=NOISE["women" if "หญิง" in script_officer else "men"][times], source="noise", ended=False)
+
+
+def heard_only(messages: list[Message]) -> list[Message]:
+    """ตัดช่วงที่ได้ยินไม่ชัดออก ทั้งคำพูดที่ไม่ได้ยินและคำขอให้พูดใหม่"""
+    kept = []
+    for message in messages:
+        if message.role == "officer" and message.text in NOISES:
+            if kept and kept[-1].role == "player":
+                kept.pop()
+        else:
+            kept.append(message)
+    return kept
 
 
 def sms_from(text: str, game: Game, script: Script, messages: list[Message]) -> Sms | None:
@@ -119,7 +151,7 @@ def remember(message: Message) -> Message:
 def improvise(brief: str, messages: list[Message], generate: Generate, problem: Callable[[Spoken], str]) -> Spoken | None:
     """คำตอบจาก AI หรือ None ถ้า AI ล่มหรือตอบแบบที่ใช้ไม่ได้สองครั้ง problem บอกว่าคำตอบผิดตรงไหน ว่างคือใช้ได้"""
     history = [remember(message) for message in messages]
-    advice = ""
+    advice, alike = "", None
     for _ in range(2):
         try:
             answer = Spoken.model_validate_json(generate(brief + advice, history))
@@ -131,13 +163,15 @@ def improvise(brief: str, messages: list[Message], generate: Generate, problem: 
             log.warning("AI ใช้ไม่ได้: %s %s", type(error).__name__, status)
             if status in (500, 503):  # ฝั่ง AI สะดุดชั่วครู่ ลองใหม่มักได้
                 continue
-            return None
+            return alike
         answer.say, answer.sms = (" ".join(text.split()).strip("\"“” ") for text in (answer.say, answer.sms))
         if not (found := problem(answer)):
             return answer
         log.warning("ทิ้งคำตอบของ AI: %s", found)
+        if found == REPEATED:  # พูดซ้ำยังดีกว่าไม่ได้คำตอบ
+            alike = answer
         advice = f"\n\nคำตอบก่อนหน้านี้ใช้ไม่ได้เพราะ{found} ให้ตอบใหม่"
-    return None
+    return alike
 
 
 def possible(script: Script, messages: list[Message]) -> set[Act]:
@@ -188,14 +222,15 @@ def reply(
     turn = sum(message.role == "player" for message in messages)
     if generate is None:
         return written(script, turn)
-    last = turn == MAX_AI_MESSAGES
+    last = turn >= MAX_AI_MESSAGES
+    everything, messages = messages, heard_only(messages)
     can_send = len(prompt.sent(messages)) < prompt.MAX_SMS
 
     def problem(answer: Spoken) -> str:
         if not is_allowed(answer.say, game, script.kind, messages):
             return "มีคำหรือตัวเลขที่ห้ามใช้"
         if repeats(answer.say, messages):
-            return "ซ้ำกับที่พูดไปแล้ว"
+            return REPEATED
         if answer.sms and can_send and not sms_from(answer.sms, game, script, messages):
             return "SMS มีคำหรือตัวเลขที่ห้ามใช้ หรือยาวเกินไป"
         if not answer.sms and not prompt.sent(messages) and CLAIMS_SMS.search(answer.say):
@@ -204,9 +239,13 @@ def reply(
 
     answer = improvise(prompt.build(game, script, messages, last), messages, generate, problem)
     if answer is None:
+        if generate is not busy and not last and (noise := unclear(script.officer, everything)):
+            return noise
         return written(script, next_step(script, messages))
     act = answer.act if answer.act in possible(script, messages) else "none"
     notes = {note for note in answer.notes if 1 <= note <= len(script.clues)}
+    if not prompt.knows_you(messages):  # ข้อนี้ยังไม่ได้บอก AI จดมาก็ไม่จริง
+        notes.discard(prompt.pull_number(game, script))
     sms = sms_from(answer.sms, game, script, messages) if answer.sms and can_send else None
     if sms and game.callback in sms.text:  # ข้อแรกของบทนี้คือการให้เบอร์ไว้โทรเช็ก
         notes.add(1)
@@ -252,16 +291,19 @@ def dial(game: Game, desk: Desk, messages: list[Message], generate: Generate | N
     if not messages:
         return Reply(text=f"สวัสดีค่ะ {station}ค่ะ ติดต่อเรื่องอะไรคะ", source="script", ended=False)
     last = sum(message.role == "player" for message in messages) >= MAX_DIAL_MESSAGES
+    everything, messages = messages, heard_only(messages)
 
     def problem(answer: Spoken) -> str:
         if not is_allowed(answer.say, game, desk.kind, messages):
             return "มีคำหรือตัวเลขที่ห้ามใช้"
-        return "ซ้ำกับที่พูดไปแล้ว" if repeats(answer.say, messages) else ""
+        return REPEATED if repeats(answer.say, messages) else ""
 
     asked = " ".join(message.text for message in messages if message.role == "player")
     named = any(RANK.sub("", call.script.officer) in asked for call in game.calls)
     brief = prompt.desk(desk.kind, station, desk.facts, named, last)
     if generate and (answer := improvise(brief, messages, generate, problem)):
         return Reply(text=answer.say, source="ai", ended=last or answer.act == "hangup")
+    if generate and generate is not busy and not last and (noise := unclear("หญิง", everything)):
+        return noise
     told = any(desk.facts in message.text for message in messages)
     return Reply(text=desk.goodbye if told else desk.facts, source="script", ended=told or last)
