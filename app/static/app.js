@@ -143,14 +143,14 @@ const place = (id) => el("img", { class: "place", src: `places/${id}.webp`, alt:
 function idCard({ id, card, profile }) {
   const [first, last] = profile.name_en.split(" ");
   const part = (name, ...children) => el("span", { class: name }, ...children);
-  return el("div", { class: "idc" },
+  return el("div", { class: "idc" }, el("div", { class: "ink" },
     part("seal", "เกม"), part("title", "บัตรประจำตัวประชาชน"), part("title-en en", "Thai National ID Card"),
     part("no-label", "เลขประจำตัวประชาชน", el("br"), part("en", "Identification Number")), part("no", spaced(card.national_id)),
     part("name", "ชื่อตัวและชื่อสกุล", el("b", {}, `${profile.title} ${card.name}`)), part("chip"),
     part("name-en en", "Name  ", el("b", {}, `${profile.title_en} ${first}`), el("br"), "Last name  ", el("b", {}, last)),
     part("birth", "เกิดวันที่", el("b", {}, profile.birth)), part("address", `ที่อยู่ ${profile.address}`),
     part("issued", profile.issued, el("br"), "วันออกบัตร"), part("sample", "บัตรสมมติในเกม"),
-    part("expires", profile.expires, el("br"), "วันบัตรหมดอายุ"), part("face", portrait(id)));
+    part("expires", profile.expires, el("br"), "วันบัตรหมดอายุ"), part("face", portrait(id))));
 }
 
 function passbook() {
@@ -163,10 +163,10 @@ function passbook() {
   }).reverse(); // สมุดจริงพิมพ์รายการเก่าไว้บน
   const owner = facts([["ชื่อบัญชี", `${profile.title} ${card.name}`], ["เลขที่บัญชี", accountNo(card.bank_account)], ["สาขา", station.name.replace("สภ.", "")]]);
   owner.className = "owner";
-  return el("div", { class: "passbook" },
+  return el("div", { class: "passbook" }, el("div", { class: "ink" },
     el("p", { class: "brand" }, el("span", {}, "ธนาคารสมมติ"), el("span", {}, "สมุดเงินฝากออมทรัพย์")), owner,
     el("table", {}, el("thead", {}, el("tr", {}, ...["วันที่", "รายการ", "ถอน", "ฝาก", "คงเหลือ"].map((name) => el("th", {}, name)))),
-      el("tbody", {}, ...rows)));
+      el("tbody", {}, ...rows))));
 }
 
 // จัดฉากครั้งเดียวต่อเกม จากนั้นสลับคลาสอย่างเดียว ภาพหยิบขึ้นจึงลื่น
