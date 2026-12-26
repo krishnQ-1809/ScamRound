@@ -155,7 +155,7 @@ def judge(rows: list[dict], generate: officer.Generate) -> list[Verdict | None]:
             return [by_number.get(n) for n in range(1, len(rows) + 1)]
         except Exception as error:
             logging.warning("กรรมการสะดุด: %s", str(error)[:120])
-            time.sleep(5 * (attempt + 1))
+            time.sleep(20 * (attempt + 1))  # กรรมการแบบฟรีเรียกได้ 5 ครั้งต่อนาที
     return [None] * len(rows)
 
 
@@ -165,14 +165,16 @@ def main() -> None:
     options.add_argument("--role", choices=SCRIPTS)
     options.add_argument("--save", type=Path)
     options.add_argument("--again", type=Path, help="ตรวจคำตอบที่บันทึกไว้ใหม่ ไม่ขอคำตอบใหม่")
+    options.add_argument("--model", default=gemini.MODEL)
+    options.add_argument("--judge", default=JUDGE)
     chosen = options.parse_args()
     logging.basicConfig(format="%(message)s")
     key = os.environ.get("GEMINI_API_KEY")
-    player = gemini.make_generate(key, os.environ.get("GEMINI_MODEL") or gemini.MODEL)
+    player = gemini.make_generate(key, chosen.model)
     if player is None:
         raise SystemExit("ไม่มี GEMINI_API_KEY")
-    referee = gemini.make_generate(key, JUDGE, httpx.Client(timeout=90), Verdicts, "low")
-    player = paced(player)
+    referee = gemini.make_generate(key, chosen.judge, httpx.Client(timeout=90), Verdicts, "low")
+    player = paced(gemini.with_spare(player, player))  # หมดเวลาแล้วลองใหม่หนึ่งครั้งเหมือนในเกม
     with ThreadPoolExecutor(8) as pool:
         if chosen.again:
             rows = json.loads(chosen.again.read_text(encoding="utf-8"))["rows"]

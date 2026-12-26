@@ -5,7 +5,7 @@ import json
 import httpx
 import pytest
 
-from app.gemini import make_generate
+from app.gemini import make_generate, with_spare
 from app.games import ORDERS, PERSONAS, SCRIPTS, find_game
 from app.limits import DAY, Limiter
 from app.models import CallRecord, Message
@@ -114,6 +114,12 @@ def test_the_code_comes_from_the_bank_and_the_number_from_the_game():
 def test_unsafe_sms_is_never_sent(name, sms):
     game, answer = one_sms(name, sms)
     assert answer.source == "script" and sms not in str(answer.sms)
+
+
+@pytest.mark.parametrize("number", ["02-xxx-xxxx", "02-XXX-XXXX", "081-234-5678", "0X-XXX-1234"])
+def test_a_made_up_number_becomes_the_number_in_the_game(number):
+    game, answer = one_sms("fake_callback", f"ตรวจสอบเจ้าหน้าที่ โทร {number} ได้ตลอด")
+    assert answer.sms[0].text == f"ตรวจสอบเจ้าหน้าที่ โทร {game.callback} ได้ตลอด" and answer.notes == [1]
 
 
 def test_ai_that_forgets_the_sms_is_reminded():
@@ -388,6 +394,38 @@ def test_gemini_request_and_answer():
     assert [item["type"] for item in body["input"]] == ["user_input", "model_output", "user_input"]
     assert body["input"][-1]["content"][0]["text"] == "ใครคะ"
     assert seen[0].headers["x-goog-api-key"] == "key" and "key" not in str(seen[0].url)
+
+
+@pytest.mark.parametrize(("status", "spare_used"), [(429, True), (503, True), (500, True), (400, False), (403, False)])
+def test_the_spare_model_steps_in_when_the_main_one_is_full(status, spare_used):
+    main, _ = gemini({}, status)
+    spare, seen = gemini({"status": "completed", "steps": [{"type": "model_output", "content": [{"type": "text", "text": "สำรอง"}]}]})
+    both, ask = with_spare(main, spare), [Message(role="player", text="ฮัลโหล")]
+    if spare_used:
+        assert both("ใบบท", ask) == "สำรอง"
+    else:
+        with pytest.raises(httpx.HTTPStatusError):
+            both("ใบบท", ask)
+    assert len(seen) == spare_used
+    assert with_spare(None, None) is None and with_spare(main, None) is main
+
+
+def test_the_player_waits_for_at_most_two_timeouts():
+    asked = []
+
+    def slow(name: str):
+        def generate(brief: str, messages: list[Message]) -> str:
+            asked.append(name)
+            raise httpx.ReadTimeout("ช้า")
+
+        return generate
+
+    full, _ = gemini({}, 429)
+    for main, expected in ((slow("หลัก"), ["หลัก", "สำรอง"]), (full, ["สำรอง", "สำรอง"])):
+        asked.clear()
+        with pytest.raises(httpx.ReadTimeout):
+            with_spare(main, slow("สำรอง"))("ใบบท", [Message(role="player", text="ฮัลโหล")])
+        assert asked == expected
 
 
 @pytest.mark.parametrize(("answer", "status"), [({"status": "incomplete", "steps": []}, 200), ({}, 429), ({}, 400)])

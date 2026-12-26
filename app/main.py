@@ -13,8 +13,10 @@ from app.limits import Limiter
 from app.models import MAX_MESSAGES, CallRecord, Game, Message, Reply, Summary
 
 app = FastAPI(title="ScamDrill", docs_url=None, redoc_url=None)
-generate = gemini.make_generate(
-    os.environ.get("GEMINI_API_KEY"), os.environ.get("GEMINI_MODEL") or gemini.MODEL
+key = os.environ.get("GEMINI_API_KEY")
+generate = gemini.with_spare(
+    gemini.make_generate(key, os.environ.get("GEMINI_MODEL") or gemini.MODEL),
+    gemini.make_generate(key, os.environ.get("GEMINI_SPARE_MODEL") or gemini.SPARE),
 )
 limiter = Limiter(per_ip=60, window=600, per_day=int(os.environ.get("AI_DAILY_LIMIT") or 200))
 

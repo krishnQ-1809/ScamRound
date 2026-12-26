@@ -48,6 +48,7 @@ SPELLED = re.compile(r"(?:หนึ่ง|สอง|สาม|สี่|ห้�
 # พูดว่าส่งข้อความให้ แต่อาจลืมเขียนข้อความ
 RANK = re.compile(r"^(?:ร้อย|พัน|สิบ|จ่าสิบ|ดาบ)ตำรวจ(?:ตรี|โท|เอก)?(?:หญิง)?")  # ผู้เล่นมักบอกแค่ชื่อ
 CLAIMS_SMS = re.compile(r"(?<!ต้อง)(?<!อย่า)(?<!ไม่ได้)ส่ง\S{0,20}(?:SMS|เอสเอ็มเอส|ข้อความ|รหัส|รายละเอียด)|(?:SMS|เอสเอ็มเอส|ข้อความ|รหัส)\S{0,15}ส่งไป", re.IGNORECASE)
+PHONE = re.compile(r"0[\dxX](?:[- ]?[\dxX]){6,8}(?![\dxX])")  # เบอร์ที่ AI แต่งเอง เช่น 02-xxx-xxxx
 CODE, NUMBER = "[รหัส]", "[เบอร์]"  # AI ไม่รู้เลขจริง จึงเขียนช่องว่างไว้ให้โค้ดเติม
 
 
@@ -90,6 +91,8 @@ def repeats(text: str, messages: list[Message]) -> bool:
 
 def sms_from(text: str, game: Game, script: Script, messages: list[Message]) -> Sms | None:
     """SMS ที่จะเข้ามือถือจริงจากที่ AI เขียน หรือ None ถ้าส่งไม่ได้"""
+    if "callback" in script.dial:  # เขียนเบอร์แทนช่องว่าง เจตนาคือเบอร์เดียวกัน ใส่เบอร์ในเกมให้ ผู้เล่นจะได้กดโทรได้
+        text = PHONE.sub(NUMBER, text)
     has_code, has_number = CODE in text, NUMBER in text
     if has_code and not (script.kind == "fake" and "otp" in script.brief.wants):
         return None
@@ -205,7 +208,7 @@ def reply(
     act = answer.act if answer.act in possible(script, messages) else "none"
     notes = {note for note in answer.notes if 1 <= note <= len(script.clues)}
     sms = sms_from(answer.sms, game, script, messages) if answer.sms and can_send else None
-    if sms and NUMBER in answer.sms:  # ข้อแรกของบทนี้คือการให้เบอร์ไว้โทรเช็ก
+    if sms and game.callback in sms.text:  # ข้อแรกของบทนี้คือการให้เบอร์ไว้โทรเช็ก
         notes.add(1)
     if script.transfer:  # ข้อสุดท้ายของโจรทุกบทคือการขอเงิน ดูจากหน้าโอนที่เปิดจริง ไม่ต้องให้ AI จด
         notes.discard(len(script.clues))
