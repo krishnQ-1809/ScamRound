@@ -415,6 +415,7 @@ body[data-mode="choose"] .scene { display: none; }
 .log p { max-width: 86%; padding: 10px 14px; font-size: 16px; line-height: 1.6; overflow-wrap: anywhere; }
 .officer { align-self: flex-start; background: #222d31; color: #d3d1cc; clip-path: polygon(0 0, 100% 0, 100% 100%, 12px 100%, 0 calc(100% - 12px)); }
 .officer.last { background: var(--white); color: #050809; }
+.log > * { flex: none; } /* ข้อความเยอะให้เลื่อน ไม่ใช่บีบกล่อง */
 .bubble { display: flex; gap: 12px; align-items: flex-end; max-width: 92%; min-height: 0; padding: 10px 12px 10px 14px; border: 0; border-radius: 0; font-size: 16px; line-height: 1.6; text-align: left; overflow-wrap: anywhere; }
 .bubble > span { flex: 1; min-width: 0; }
 .bubble svg { flex: none; width: 20px; height: 20px; margin-bottom: 3px; color: #8d979b; }

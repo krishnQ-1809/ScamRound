@@ -29,8 +29,9 @@ const calm = matchMedia("(prefers-reduced-motion: reduce)");
 let tear = () => {}; // สั่งให้ภาพฉีกหนึ่งจังหวะ
 glitch(scene).then((kick) => { if (kick) tear = kick; }).catch(console.warn);
 
-// เบราว์เซอร์ไม่รู้จักคำว่า "เช็ก" จึงชอบตัดบรรทัดกลางคำ ใส่ตัวเชื่อมที่มองไม่เห็นกันไว้
-const keepWords = (child) => (typeof child === "string" ? child.replaceAll("เช็ก", "เช็\u2060ก") : child);
+// เบราว์เซอร์ชอบตัดบรรทัดกลางคำพวกนี้ ใส่ตัวเชื่อมที่มองไม่เห็นกันไว้
+const keepWords = (child) => (typeof child === "string"
+  ? child.replaceAll("เช็ก", "เช็\u2060ก").replaceAll("สามารถ", "สามา\u2060รถ") : child);
 
 // ใส่ข้อความด้วย textContent เท่านั้น สิ่งที่ผู้เล่นพิมพ์จึงไม่กลายเป็น HTML
 function el(tag, props = {}, ...children) {
@@ -558,10 +559,15 @@ function render(cause) {
   }
 
   document.body.dataset.mode = "play";
+  const log = screen.querySelector(".log");
+  const atEnd = log && log.scrollHeight - log.scrollTop - log.clientHeight < 40;
   renderNotice(cause);
   renderHint();
   renderDesk();
-  if (cause === "sms" && ["phone", "dial", "past"].includes(state.screen)) return; // กำลังพิมพ์อยู่ อย่าสร้างช่องพิมพ์ใหม่
+  if (cause === "sms" && ["phone", "dial", "past"].includes(state.screen)) { // กำลังพิมพ์อยู่ อย่าสร้างช่องพิมพ์ใหม่
+    if (atEnd) showLatest(); // แถบ SMS ทำให้แชตเตี้ยลง ข้อความล่าสุดต้องไม่ตกขอบ
+    return;
+  }
   screen.parentElement.dataset.app = state.screen === "incoming" ? "" : state.screen;
   const typing = Boolean(document.activeElement?.closest(".speak form"));
   screen.replaceChildren(...VIEWS[state.screen](cause));
