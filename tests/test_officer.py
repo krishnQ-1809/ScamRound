@@ -92,3 +92,11 @@ def test_there_are_ten_characters():
 @pytest.mark.parametrize("page", ["intro", "choose", "story", "summary", "stage"])
 def test_every_page_has_its_layout(page):
     assert f"\n.{page} " in (STATIC / "style.css").read_text(encoding="utf-8")
+
+
+def test_svg_files_carry_their_own_colors():
+    """Safari ignores <style> in an SVG file used through <use>, so icons turned solid black."""
+    for file in STATIC.glob("*.svg"):
+        assert "<style" not in file.read_text(encoding="utf-8"), file.name
+    for symbol in re.findall(r"<symbol [^>]+>", (STATIC / "icons.svg").read_text(encoding="utf-8")):
+        assert 'fill="none" stroke="currentColor"' in symbol
