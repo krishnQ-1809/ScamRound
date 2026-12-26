@@ -1,12 +1,17 @@
 // วาดหน้าจอจากสถานะ และคุยกับเซิร์ฟเวอร์
-import { amountAsked, canDial, canPay, dialCount, dialMessages, dialedBefore, initial, reduce, turnsUsed, MAX_LENGTH, MAX_TURNS } from "./state.js";
+import {
+  afterCall, amountAsked, canDial, canPay, dialCount, dialMessages, dialedBefore, initial, reduce, topicsLeft, turnsUsed,
+  MAX_LENGTH, MAX_TURNS, TOPICS,
+} from "./state.js";
 import { glitch } from "./glitch.js";
 
 const page = document.getElementById("page");
 const dialog = document.getElementById("verdict");
+const after = document.getElementById("after");
 const screen = document.getElementById("screen");
 const notice = document.getElementById("notice");
 const SMS_DELAY = 2500; // ข้อความเข้าหลังเขาพูดจบครู่หนึ่ง
+const FRIEND_DELAY = 1800;
 const live = document.getElementById("live");
 const APPS = [
   ["phone", "โทรศัพท์"], ["messages", "ข้อความ"], ["bank", "ธนาคาร"],
@@ -47,7 +52,7 @@ function icon(name) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
   svg.setAttribute("aria-hidden", "true");
-  use.setAttribute("href", `icons.svg?v=3#${name}`);
+  use.setAttribute("href", `icons.svg?v=4#${name}`);
   svg.append(use);
   return svg;
 }
@@ -149,13 +154,47 @@ dialog.addEventListener("click", ({ target }) => {
   if (target.value === "check") dispatch({ type: "check" });
   else if (target.value) {
     dispatch({ type: "verdict", verdict: target.value });
-    if (state.phase === "summary") loadSummary();
   }
 });
+after.addEventListener("click", ({ target }) => {
+  if (target.value === "go") {
+    dispatch({ type: "settle", next: [...after.querySelectorAll("[aria-pressed=true]")].map(({ value }) => value) });
+    if (state.phase === "summary") loadSummary();
+  } else if (target.value) target.setAttribute("aria-pressed", String(target.getAttribute("aria-pressed") !== "true"));
+});
+after.addEventListener("cancel", (event) => event.preventDefault()); // ตัดสินไปแล้ว ย้อนไม่ได้
 dialog.addEventListener("cancel", (event) => {
   event.preventDefault();
   dispatch({ type: "check" });
 });
+
+function askFriend(name, topic) {
+  const { game } = state;
+  dispatch({ type: "ask", name, topic });
+  setTimeout(() => state.game === game && state.phase !== "summary"
+    && dispatch({ type: "sms", sms: [{ sender: name, text: game.phone.friends[name][topic] }] }), FRIEND_DELAY);
+}
+
+async function lookUp(query) {
+  const { game } = state;
+  dispatch({ type: "search", query });
+  let results;
+  try {
+    results = await post("/api/search", { game_id: game.game_id, query });
+  } catch {
+    results = "failed";
+  }
+  if (state.game === game) dispatch({ type: "searched", query, results });
+}
+
+// ไม่วาดหน้าใหม่ คนที่เลื่อนขึ้นไปอ่านอยู่จะได้ไม่เด้งกลับลงมา
+function flag(node, index) {
+  state = reduce(state, { type: "flag", index });
+  const { flagged } = state.records[state.callIndex].messages[index];
+  node.setAttribute("aria-pressed", String(flagged));
+  screen.querySelector(".how")?.remove();
+  live.textContent = flagged ? "ปักธงแล้ว" : "เอาธงออกแล้ว";
+}
 
 const open = (name) => dispatch({ type: "open", screen: name });
 const read = (sender) => dispatch({ type: "read", sender });
@@ -266,7 +305,7 @@ const VIEWS = {
     if (state.phase === "ringing") return VIEWS.incoming();
     const talking = state.phase === "talking";
     const { messages } = state.records[state.callIndex];
-    const log = chatLog(messages, state.pending, cause === "answer" || cause === "replied");
+    const log = chatLog(messages, state.pending, cause === "answer" || cause === "replied", true);
     return [bar(caller, { extra: talking ? voice() : null }), log, talking ? speakBox() : el("div", { class: "speak" },
       el("p", {}, "สายจบแล้ว คุณคิดว่าเขาเป็นใคร"),
       el("div", { class: "row" },
@@ -293,7 +332,14 @@ const VIEWS = {
         return [el("small", {}, time || "วันนี้ 18:42"), el("p", { class: mine ? "mine" : "" }, text), ...(number ? [dialButton(number)] : [])];
       });
     const [view] = appPage(bar(thread, { before: avatar(thread), back: "messages" }), el("div", { class: "chat" }, ...bubbles));
-    if (!state.game.phone.contacts.includes(thread)) view.append(el("p", { class: "noreply" }, "ผู้ส่งนี้ไม่รับข้อความตอบกลับ"));
+    const { contacts, friends } = state.game.phone;
+    if (!contacts.includes(thread)) view.append(el("p", { class: "noreply" }, "ผู้ส่งนี้ไม่รับข้อความตอบกลับ"));
+    else if (friends[thread]) {
+      const topics = topicsLeft(state, thread);
+      view.append(topics.length
+        ? el("div", { class: "topics" }, el("small", {}, `ปรึกษา${thread}`), ...topics.map((topic) => button(TOPICS[topic], () => askFriend(thread, topic))))
+        : el("p", { class: "noreply" }, state.asked[thread] ? "ถามครบแล้ว" : "ยังไม่มีเรื่องให้ปรึกษา"));
+    }
     return [view];
   },
 
@@ -361,7 +407,7 @@ const VIEWS = {
     if (!state.dial) return VIEWS.phone();
     const back = () => open("dial");
     const { messages } = state.records[state.callIndex];
-    return [bar(state.game.calls[state.callIndex].caller, { back: "dial" }), chatLog(messages, state.pending),
+    return [bar(state.game.calls[state.callIndex].caller, { back: "dial" }), chatLog(messages, state.pending, false, true),
       el("div", { class: "speak" }, el("p", {}, "สายที่โทรเช็กยังรออยู่"), button("กลับไปสายที่โทรเช็ก", back, "cut"))];
   },
 
@@ -377,8 +423,21 @@ const VIEWS = {
 
   search() {
     const { name, phone, site, address } = state.game.phone.station;
-    return appPage(bar("ค้นหา"),
-      el("div", { class: "query" }, icon("search"), el("span", {}, name)),
+    const { query, results } = state.search ?? { query: name, results: [{ official: true }] };
+    const input = el("input", { type: "search", id: "query", value: query, maxLength: 60, autocomplete: "off", placeholder: "ค้นเบอร์ ชื่อ หรือเรื่องที่สงสัย", label: "ค้นหา", enterKeyHint: "search" });
+    const box = el("form", { class: "query", on: ["submit", (event) => {
+      event.preventDefault();
+      if (input.value.trim()) lookUp(input.value.trim());
+    }] }, input, el("button", { label: "ค้นหา" }, icon("search")));
+    const page = (...children) => appPage(bar("ค้นหา"), box, ...children);
+    if (!results) return page(el("p", { class: "nothing" }, "กำลังค้นหา..."));
+    if (results === "failed") return page(el("p", { class: "nothing" }, "ค้นหาไม่ได้ ลองอีกครั้ง"));
+    if (!results.length) return page(el("div", { class: "nothing" }, el("b", {}, `ไม่พบข้อมูลของ "${query}"`), el("p", { class: "dim" }, "ค้นไม่เจอไม่ได้แปลว่าปลอดภัย และไม่ได้แปลว่าเป็นมิจฉาชีพ")));
+    if (!results[0].official) {
+      return page(...results.map(({ title, site: from, text }) => el("div", { class: "result" },
+        el("small", {}, from), el("h3", {}, title), el("p", { class: "dim" }, text))));
+    }
+    return page(
       el("div", { class: "result" },
         el("div", { class: "from" }, icon("lock"), el("span", {}, name), el("small", {}, site)),
         el("h3", {}, `${name} เว็บไซต์ทางการ`),
@@ -403,12 +462,22 @@ const VIEWS = {
 
 const voice = () => el("span", { class: "voice", ariaHidden: "true" }, ...Array.from({ length: 4 }, () => el("span")));
 
-function chatLog(messages, pending, isNew) {
+// ของที่ปักธงได้คือคำพูดของคนที่โทรมา ไม่รวมคนรับสายตอนโทรเช็ก
+function chatLog(messages, pending, isNew, canFlag = false) {
   const last = messages.findLastIndex(({ role }) => role === "officer");
   return el("div", { class: "log", tabIndex: 0, label: "บทสนทนา" },
-    ...messages.map(({ role, text }, index) =>
-      el("p", { class: index === last && !pending ? `officer last${isNew ? " new" : ""}` : role },
-        el("span", { class: "sr-only" }, role === "officer" ? "เขา: " : "คุณ: "), text)),
+    canFlag && !state.records.some((record) => record.messages.some(({ flagged }) => flagged))
+      ? el("p", { class: "how" }, "แตะประโยคที่รู้สึกแปลก เพื่อปักธงไว้") : null,
+    ...messages.map(({ role, text, flagged }, index) => {
+      const look = index === last && !pending ? `officer last${isNew ? " new" : ""}` : role;
+      const words = [el("span", { class: "sr-only" }, role === "officer" ? "เขา: " : "คุณ: "), text];
+      if (role !== "officer" || !canFlag) return el("p", { class: look }, ...words);
+      const node = el("button", { type: "button", class: `${look} bubble`, on: ["click", () => flag(node, index)] },
+        el("span", {}, ...words), icon("flag"));
+      node.setAttribute("aria-pressed", String(Boolean(flagged)));
+      node.addEventListener("mousedown", (event) => event.preventDefault()); // แป้นพิมพ์ที่เปิดอยู่ไม่ปิด
+      return node;
+    }),
     pending ? el("p", { class: "officer" }, "กำลังพูด...") : null);
 }
 
@@ -454,7 +523,7 @@ function renderNotice(cause) {
 function renderHint() {
   const [title, text] = {
     ringing: ["มีสายเข้า", "รับสายเลย หรือดูมือถือ บัตร กับสมุดบัญชีก่อนก็ได้"],
-    talking: ["กำลังคุยสาย", "พิมพ์ตอบเขา เปิดแอปหรือหยิบของดูไปด้วยได้"],
+    talking: ["กำลังคุยสาย", "พิมพ์ตอบเขา แตะประโยคแปลก ๆ เพื่อปักธง เปิดแอปหรือหยิบของดูไปด้วยได้"],
     ended: ["สายจบแล้ว", "เช็กในมือถือ หรือหาเบอร์สถานีแล้วโทรถาม พอแล้วค่อยตัดสิน"],
   }[state.phase];
   document.getElementById("hint").replaceChildren(el("b", {}, title), el("br"), el("span", {}, text));
@@ -471,13 +540,18 @@ function camera(zoom, from) {
 }
 
 function render(cause) {
-  document.body.toggleAttribute("data-deciding", state.deciding);
+  document.body.toggleAttribute("data-deciding", state.deciding || state.settling);
   if (state.deciding && !dialog.open) {
     document.getElementById("caller").textContent = `${state.game.calls[state.callIndex].caller} บอกว่าเป็นตำรวจ`;
     camera(2, 1.3);
     dialog.showModal();
   }
   if (!state.deciding && dialog.open) dialog.close();
+  if (state.settling && !after.open) {
+    for (const choice of after.querySelectorAll("[aria-pressed]")) choice.setAttribute("aria-pressed", "false");
+    after.showModal();
+  }
+  if (!state.settling && after.open) after.close();
   if (state.phase === "summary") {
     camera(1);
     return showPage("summary", summaryPage());
@@ -492,14 +566,14 @@ function render(cause) {
   const typing = Boolean(document.activeElement?.closest(".speak form"));
   screen.replaceChildren(...VIEWS[state.screen](cause));
   if (state.screen !== "past") showLatest(); // ชื่อคนโทรอยู่ข้อความแรก
-  if (state.deciding) return;
+  if (state.deciding || state.settling) return;
   // จอสัมผัส: ยังไม่เปิดแป้นพิมพ์เองตอนเริ่มคุย ให้อ่านคำพูดเขาก่อน แตะช่องเมื่อไรค่อยพิมพ์
   const quiet = matchMedia("(pointer: coarse)").matches && !typing;
   screen.querySelector(quiet ? ".log" : "#say")?.focus({ preventScroll: true });
 }
 
 function showLatest() {
-  const log = screen.querySelector(".log");
+  const log = screen.querySelector(state.screen === "thread" ? ".scroll" : ".log");
   if (log) log.scrollTop = log.scrollHeight;
 }
 window.addEventListener("resize", showLatest); // แป้นพิมพ์เปิดปิดแล้วจอเปลี่ยนขนาด
@@ -517,13 +591,25 @@ const SECRETS = {
 };
 
 // สิ่งที่ผู้เล่นทำในสายนั้น นอกจากการพูด
-function actionsIn({ lost, dials }, station) {
+function actionsIn({ lost, dials, asked }, { station: { phone: station }, friends }) {
   const list = [];
   const dialed = dials.filter(({ messages }) => messages.length).map(({ number }) => number);
-  if (lost) list.push([`คุณโอนไป ${lost.toLocaleString("en-US")} บาท`, "ชื่อผู้รับเป็นคนธรรมดา ไม่ใช่หน่วยงาน ถ้าเกิดขึ้นจริงให้โทร 1441 ทันที"]);
+  if (lost) list.push([`คุณโอนไป ${lost.toLocaleString("en-US")} บาท`, "ชื่อผู้รับเป็นคนธรรมดา ไม่ใช่หน่วยงาน"]);
   if (dialed.includes(station)) list.push(["คุณหาเบอร์สถานีเองแล้วโทรถาม", "นี่คือวิธีเช็กที่ปลอดภัยที่สุด"]);
   if (dialed.some((number) => number !== station)) list.push(["คุณโทรเบอร์ที่เขาส่งมา", "คนรับสายเป็นพวกเดียวกัน จึงยืนยันว่าจริงเสมอ"]);
+  for (const name of asked) {
+    list.push([`คุณปรึกษา${name}`, friends[name].careful
+      ? "การเล่าให้คนอื่นฟังช่วยให้ใจเย็นลง และได้คนช่วยคิด"
+      : "เขาหวังดีแต่ไม่รู้จริง คนใกล้ตัวก็พลาดได้ เช็กกับเบอร์ทางการด้วยเสมอ"]);
+  }
   return list;
+}
+
+// ประโยคที่ปักธงไว้แต่ไม่ใช่จุดที่เกมเฉลย
+function doubtedNote(doubted, kind) {
+  if (!doubted.length) return null;
+  return el("p", { class: "did" }, el("b", {}, "ประโยคอื่นที่คุณปักธง"), ` ${doubted.map((text) => `"${text}"`).join(" ")} `,
+    kind === "real" ? "ตำรวจจริงก็พูดแบบนี้ได้ สงสัยไว้ไม่ผิด แต่ให้ดูว่าเขาขออะไรจากคุณ" : "ไม่ใช่จุดหลักที่เกมเฉลย แต่ระวังไว้ก็ไม่เสียหาย");
 }
 
 function slipsSection(slips) {
@@ -559,20 +645,26 @@ function summaryPage() {
   }
   const { records, game } = state;
   const lost = records.reduce((sum, record) => sum + record.lost, 0);
-  const answers = summary.calls.map(({ kind, correct, clues }, index) => ({
-    actions: actionsIn(records[index], game.phone.station.phone),
+  const frozen = records.reduce((sum, record) => sum + record.frozen, 0);
+  const signs = summary.calls.flatMap(({ kind, clues }) => (kind === "fake" ? clues : []));
+  const answers = summary.calls.map(({ kind, correct, clues, slips, doubted }, index) => ({
+    kind, doubted,
+    actions: [...actionsIn(records[index], game.phone), ...afterCall(records[index], kind, slips.some(({ leaked }) => leaked.length > 0), game.phone.station.phone)],
     title: `สายที่ ${index + 1} คือตำรวจ${kind === "fake" ? "ปลอม" : "จริง"}`, correct, clues,
   }));
   const slips = summary.calls.flatMap((call, index) => call.slips.map((slip) => ({ ...slip, call: index + 1 })));
   const leaked = Object.keys(SECRETS).filter((name) => slips.some((slip) => slip.leaked.includes(name)));
   const details = el("div", { class: "answers" },
     el("button", { type: "button", class: "cut to-intro", on: ["click", goHome] }, icon("home"), "กลับหน้าหลัก"),
-    ...answers.map(({ title, clues, actions }) => el("section", {},
+    ...answers.map(({ title, kind, clues, doubted, actions }) => el("section", {},
       el("h2", {}, title),
       el("div", {}, clues.length
-        ? el("ul", {}, ...clues.map(({ quote, why }) => el("li", {},
-          el("blockquote", {}, el("span", {}, `"${quote}"`)), el("p", {}, why))))
+        ? el("ul", {}, ...clues.map(({ quote, why, flagged }) => el("li", {},
+          el("blockquote", {}, el("span", {}, `"${quote}"`)),
+          kind === "fake" ? el("p", { class: flagged ? "caught" : "missed" }, icon("flag"), flagged ? "คุณปักธงไว้" : "คุณยังไม่ได้ปักธง") : null,
+          el("p", {}, why))))
         : el("p", {}, state.ai ? "ไม่มีจุดสังเกตที่จดไว้ในสายนี้" : "คุณวางสายก่อนเจอจุดสังเกต การวางสายเร็วเป็นวิธีที่ปลอดภัย"),
+        doubtedNote(doubted, kind),
         ...actions.map(([what, why]) => el("p", { class: "did" }, el("b", {}, what), ` ${why}`))))),
     slipsSection(slips),
     state.ai ? aiSection(records) : null,
@@ -594,9 +686,11 @@ function summaryPage() {
       el("h1", {}, "ทายถูก ", el("br"), `${summary.correct} จาก ${answers.length} สาย`),
       el("ul", {}, ...answers.map(({ title, correct }) => el("li", {},
         el("span", {}, title), el("b", { class: correct ? "" : "wrong" }, correct ? "คุณทายถูก" : "คุณทายผิด"))),
+        signs.length ? el("li", {}, el("span", {}, "จุดพิรุธที่จับได้"), el("b", {}, `${signs.filter(({ flagged }) => flagged).length} จาก ${signs.length} จุด`)) : null,
         el("li", {}, el("span", {}, "ข้อมูลที่หลุด"), el("b", { class: leaked.length ? "wrong" : "" },
           leaked.map((name) => SECRETS[name][0]).join(", ") || "ไม่มี")),
-        el("li", {}, el("span", {}, "เงินที่เสีย"), el("b", { class: lost ? "wrong" : "" }, lost ? `${lost.toLocaleString("en-US")} บาท` : "ไม่มี"))),
+        el("li", {}, el("span", {}, "เงินที่เสีย"), el("b", { class: lost ? "wrong" : "" }, lost ? `${lost.toLocaleString("en-US")} บาท` : "ไม่มี")),
+        frozen ? el("li", {}, el("span", {}, "อายัดไว้ทัน"), el("b", {}, `${frozen.toLocaleString("en-US")} บาท`)) : null),
       button("ดูว่าสังเกตจากอะไร", () => details.scrollIntoView({ behavior: calm.matches ? "auto" : "smooth" }), "cut")),
     details);
 }

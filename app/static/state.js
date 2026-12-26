@@ -9,9 +9,12 @@ export function initial(game, ai = false) {
     ai, // ผู้เล่นเลือกคุยกับ AI
     screen: "incoming",
     deciding: false, // กำลังเปิดหน้าถามว่าจริงหรือปลอม
+    settling: false, // ตัดสินแล้ว กำลังเลือกว่าจะทำอะไรต่อ
+    asked: {}, // เรื่องที่ปรึกษาคนใกล้ตัวไปแล้ว ชื่อ -> รายการเรื่อง
+    search: null, // { query, results } results ว่างคือกำลังค้น
     phase: "ringing", // ringing → talking → ended → (สายถัดไป หรือ summary)
     callIndex: 0,
-    records: game.calls.map(() => ({ messages: [], verdict: null, lost: 0, dials: [], scripted: 0 })),
+    records: game.calls.map(() => ({ messages: [], verdict: null, lost: 0, dials: [], scripted: 0, frozen: 0, next: [], asked: [] })),
     draft: "",
     pending: false,
     error: null,
@@ -31,6 +34,39 @@ export function initial(game, ai = false) {
 export function turnsUsed(state) {
   const { messages } = state.records[state.callIndex];
   return messages.filter((message) => message.role === "player").length;
+}
+
+// เรื่องที่ทักไปปรึกษาคนใกล้ตัวได้
+export const TOPICS = {
+  call: "มีคนบอกว่าเป็นตำรวจโทรมา จริงไหม",
+  money: "เขาให้โอนเงินไปก่อน ทำไงดี",
+  secret: "เขาขอเลขบัญชีกับรหัส ให้ได้ไหม",
+};
+// เรื่องที่ยังถามคนนี้ได้ ต้องรับสายแรกก่อน ไม่งั้นยังไม่มีอะไรให้ปรึกษา
+export function topicsLeft({ game, records, asked }, name) {
+  if (!game.phone.friends?.[name] || !records[0].messages.length) return [];
+  return Object.keys(TOPICS).filter((topic) => !asked[name]?.includes(topic));
+}
+
+// สิ่งที่ทำหลังตัดสิน เทียบกับเฉลย คืน [ทำอะไร, เพราะอะไร]
+export function afterCall({ lost, frozen, next, dials = [] }, kind, leaked, station) {
+  const did = (name) => next.includes(name);
+  const list = [];
+  if (kind === "real") {
+    if (did("block")) list.push(["คุณบล็อกเบอร์ตำรวจจริง", "เขาจะโทรมาเรื่องคดีไม่ได้ ถ้าไม่แน่ใจให้โทรถามสถานีก่อนบล็อก"]);
+    if (!did("station") && !dials.some(({ number, messages }) => number === station && messages.length)) list.push(["ควรโทรยืนยันกับสถานี", "จดเรื่องที่เขานัดไว้ แล้วถามจากเบอร์ที่หาเอง จะได้ไม่พลาดเรื่องคดี"]);
+  } else {
+    list.push(did("block")
+      ? ["คุณบล็อกเบอร์ไว้", "เบอร์นี้โทรมาอีกไม่ได้ แต่เขาเปลี่ยนเบอร์ได้ คราวหน้าก็ยังต้องเช็ก"]
+      : ["ควรบล็อกเบอร์นี้", "เขาอาจโทรมาซ้ำอีก"]);
+    const told = did("bank") || did("report");
+    if (frozen) list.push([`คุณรีบแจ้ง อายัดไว้ได้ ${frozen.toLocaleString("en-US")} บาท`, "ในชีวิตจริงยิ่งแจ้งเร็วยิ่งมีโอกาส แต่ไม่รับประกันว่าจะได้คืน"]);
+    else if (told && leaked) list.push(["คุณแจ้งหลังข้อมูลหลุด", "ธนาคารช่วยระงับบัญชีไว้ก่อนได้ เงินจะได้ไม่ออก"]);
+    else if (lost || leaked) list.push([lost ? "เงินออกไปแล้วแต่ยังไม่ได้แจ้งใคร" : "ข้อมูลหลุดแล้วแต่ยังไม่ได้แจ้งใคร", "ควรโทรหาธนาคารหรือ 1441 ทันที ทุกนาทีมีผล"]);
+    else if (did("report")) list.push(["คุณแจ้ง 1441", "แจ้งได้แม้ยังไม่เสียอะไร"]);
+  }
+  if (did("station")) list.push(["คุณโทรยืนยันกับสถานี", "ใช้ได้เสมอ ไม่ว่าคนโทรมาจะจริงหรือปลอม"]);
+  return list;
 }
 
 export const canDial = ({ phase }) => phase === "talking" || phase === "ended";
@@ -136,6 +172,34 @@ export function reduce(state, action) {
       };
     }
 
+    case "flag": { // ปักธงประโยคที่น่าสงสัย กดซ้ำคือเอาออก
+      const target = state.records[state.callIndex].messages[action.index];
+      if (target?.role !== "officer") return state;
+      return {
+        ...state,
+        records: updateRecord(state, ({ messages }) => ({
+          messages: messages.map((message) => (message === target ? { ...message, flagged: !message.flagged } : message)),
+        })),
+      };
+    }
+
+    case "ask": {
+      const { name, topic } = action;
+      if (!topicsLeft(state, name).includes(topic)) return state;
+      return {
+        ...state,
+        asked: { ...state.asked, [name]: [...(state.asked[name] ?? []), topic] },
+        records: updateRecord(state, ({ asked }) => ({ asked: asked.includes(name) ? asked : [...asked, name] })),
+        ...withInbox([{ sender: name, text: TOPICS[topic], mine: true }, ...state.inbox]),
+      };
+    }
+
+    case "search":
+      return { ...state, search: { query: action.query, results: null } };
+
+    case "searched":
+      return state.search?.query === action.query ? { ...state, search: { query: action.query, results: action.results } } : state;
+
     case "sms": // มาหลังคำพูดครู่หนึ่ง เหมือนข้อความจริง
       return {
         ...state,
@@ -238,10 +302,22 @@ export function reduce(state, action) {
       return { ...state, deciding: false, screen: "home" };
 
     case "verdict": {
-      if (state.phase !== "ended") return state;
+      if (state.phase !== "ended" || state.settling) return state;
       const records = updateRecord(state, () => ({ verdict: action.verdict }));
+      return { ...state, records, deciding: false, settling: true, dial: null, held: false };
+    }
+
+    case "settle": { // ทำอะไรต่อหลังตัดสิน แล้วไปสายถัดไป
+      if (!state.settling) return state;
+      const { next } = action;
+      const { lost } = state.records[state.callIndex];
+      const frozen = next.includes("bank") || next.includes("report") ? Math.round(lost / 2) : 0;
+      const records = updateRecord(state, () => ({ next, frozen }));
       const last = state.callIndex === state.records.length - 1;
-      const closed = { ...state, records, deciding: false, transfer: null, dial: null, held: false };
+      const news = frozen
+        ? withInbox([{ sender: "ธนาคารสมมติ", text: `รับแจ้งแล้ว อายัดเงินปลายทางไว้ได้ ${baht(frozen)} บาท รอตรวจสอบก่อนคืน`, fresh: true }, ...state.inbox])
+        : {};
+      const closed = { ...state, ...news, records, settling: false, transfer: null };
       return last
         ? { ...closed, phase: "summary" }
         : {

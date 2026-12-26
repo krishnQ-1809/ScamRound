@@ -73,6 +73,15 @@ class Pull(BaseModel):
     idea: str  # ให้ AI: รู้อะไรเกี่ยวกับเขา และใช้ได้ตอนไหน AI แต่งคำพูดเอง
 
 
+class Friend(BaseModel):
+    """คนใกล้ตัวที่ผู้เล่นทักไปปรึกษาได้ ตอบสามเรื่อง careful คือแนะนำให้เช็กก่อน"""
+
+    careful: bool
+    call: str  # มีคนอ้างเป็นตำรวจโทรมา
+    money: str  # เขาให้โอนเงิน
+    secret: str  # เขาขอเลขหรือรหัส
+
+
 class Persona(BaseModel):
     id: str
     nick: str
@@ -91,6 +100,7 @@ class Persona(BaseModel):
     balance: int
     transactions: list[Transaction]
     contacts: list[str]  # คนที่รู้จัก ที่เหลือเป็นผู้ส่งอัตโนมัติ
+    friends: dict[str, Friend]  # ชื่อใน contacts -> คำตอบ
     inbox: list[Sms]
     case: Case
     station: Station
@@ -107,6 +117,7 @@ class Clue(BaseModel):
     quote: str
     why: str
     words: str = Field(default="", exclude=True)
+    flagged: bool = False  # ผู้เล่นปักธงประโยคนี้ไว้ระหว่างคุย
 
 
 class Transfer(BaseModel):
@@ -159,6 +170,7 @@ class Game(BaseModel):
 class Message(BaseModel):
     role: Literal["player", "officer"]
     text: Annotated[str, Field(max_length=1000)]
+    flagged: bool = False  # ผู้เล่นรู้สึกว่าประโยคนี้แปลก
     held: bool = False  # ผู้เล่นเพิ่งกลับมาหลังพักสายไปโทรเบอร์อื่น
     # เซิร์ฟเวอร์ไม่จำอะไร หน้าเว็บจึงส่งสามช่องนี้กลับมาพร้อมบทสนทนา
     act: Act = "none"
@@ -190,6 +202,15 @@ class CallRecord(BaseModel):
     dials: Annotated[list[Dialed], Field(max_length=20)] = []
 
 
+class Found(BaseModel):
+    """ผลค้นหาหนึ่งรายการ official คือหน้าของสถานี ซึ่งหน้าเว็บวาดเองพร้อมปุ่มโทร"""
+
+    title: str = ""
+    site: str = ""
+    text: str = ""
+    official: bool = False
+
+
 class Slip(BaseModel):
     """ข้อความของผู้เล่นที่มีเลขสำคัญ ชื่อในรายการตรงกับช่องใน Card"""
 
@@ -202,6 +223,7 @@ class CallResult(BaseModel):
     kind: Kind
     correct: bool
     clues: list[Clue]
+    doubted: list[str]  # ประโยคที่ผู้เล่นปักธง แต่ไม่ใช่จุดที่เกมเฉลย
     slips: list[Slip]
 
 

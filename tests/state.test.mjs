@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { canDial, canPay, dialMessages, dialedBefore, initial, reduce } from "../app/static/state.js";
+import { afterCall, canDial, canPay, dialMessages, dialedBefore, initial, reduce, topicsLeft } from "../app/static/state.js";
 
 const game = (calls = 1) => ({
   game_id: "g",
@@ -103,10 +103,10 @@ test("verdict only counts after the call ends", () => {
 });
 
 test("verdict moves to the next call, then to the summary", () => {
-  let s = run(talking(2), { type: "hangup" }, { type: "verdict", verdict: "fake" });
+  let s = run(talking(2), { type: "hangup" }, { type: "verdict", verdict: "fake" }, { type: "settle", next: [] });
   assert.equal(s.callIndex, 1);
   assert.equal(s.phase, "ringing");
-  s = run(s, { type: "answer" }, { type: "hangup" }, { type: "verdict", verdict: "real" });
+  s = run(s, { type: "answer" }, { type: "hangup" }, { type: "verdict", verdict: "real" }, { type: "settle", next: [] });
   assert.equal(s.phase, "summary");
   assert.deepEqual(s.records.map((r) => r.verdict), ["fake", "real"]);
 });
@@ -163,7 +163,7 @@ test("nothing is transferred when nobody asked or the money is not there", () =>
 });
 
 test("money lost in one call stays lost in the next, and the request is gone", () => {
-  const s = run(asked(300, 2), { type: "transfer" }, { type: "hangup" }, { type: "verdict", verdict: "fake" });
+  const s = run(asked(300, 2), { type: "transfer" }, { type: "hangup" }, { type: "verdict", verdict: "fake" }, { type: "settle", next: [] });
   assert.equal(s.balance, 700);
   assert.equal(s.transfer, null);
   assert.deepEqual(s.records.map((r) => r.lost), [300, 0]);
@@ -216,7 +216,7 @@ test("a check call that does not connect can be dialed again, and a lost questio
 });
 
 test("the verdict closes the check call", () => {
-  const s = run(talking(2), { type: "hangup" }, { type: "check" }, { type: "dial", number: "A" }, { type: "decide" }, { type: "verdict", verdict: "fake" });
+  const s = run(talking(2), { type: "hangup" }, { type: "check" }, { type: "dial", number: "A" }, { type: "decide" }, { type: "verdict", verdict: "fake" }, { type: "settle", next: [] });
   assert.equal(s.dial, null);
   assert.equal(s.held, false);
   assert.equal(s.callIndex, 1);
@@ -251,4 +251,54 @@ test("a second check call carries what was said to that number, and the first ca
   assert.equal(s.dial.draft, "ชื่ออะไรนะ");
   s = run(s, { type: "dialEnd" }, { type: "dial", number: "B" }, { type: "dialEnd" }, { type: "dial", number: "A" });
   assert.deepEqual(dialedBefore(s).map((m) => m.text), ["สวัสดีค่ะ", "มีชื่อนี้ไหม", "มีค่ะ"]);
+});
+
+test("suspicious lines can be flagged and unflagged, also while waiting", () => {
+  let s = run(talking(), ...say("ใครคะ"), { type: "flag", index: 0 }, { type: "flag", index: 1 });
+  assert.deepEqual(s.records[0].messages.map((m) => Boolean(m.flagged)), [true, false]);
+  s = run(s, replied(), { type: "flag", index: 0 }, { type: "flag", index: 2 }, { type: "flag", index: 9 });
+  assert.deepEqual(s.records[0].messages.map((m) => Boolean(m.flagged)), [false, false, true]);
+});
+
+test("after the verdict the player chooses what to do, and quick reports freeze half", () => {
+  let s = run(asked(300, 2), { type: "transfer" }, { type: "hangup" }, { type: "verdict", verdict: "real" });
+  assert.equal(s.settling, true);
+  assert.equal(s.callIndex, 0);
+  assert.equal(reduce(s, { type: "verdict", verdict: "fake" }), s); // ตัดสินแล้วเปลี่ยนไม่ได้
+  const late = run(s, { type: "settle", next: ["block"] });
+  assert.equal(late.records[0].frozen, 0);
+  s = run(s, { type: "settle", next: ["bank", "report"] });
+  assert.equal(s.records[0].frozen, 150);
+  assert.equal(s.balance, late.balance); // อายัดไว้ ยังไม่ได้คืน
+  assert.match(s.inbox[0].text, /150\.00/);
+  assert.equal(s.callIndex, 1);
+});
+
+test("advice after a call fits what happened", () => {
+  const what = (extra, kind, leaked = false) => afterCall({ lost: 0, frozen: 0, next: [], ...extra }, kind, leaked).map(([title]) => title).join("|");
+  assert.match(what({ next: ["block"] }, "real"), /บล็อกเบอร์ตำรวจจริง.*ควรโทรยืนยัน/);
+  assert.deepEqual(afterCall({ lost: 0, frozen: 0, next: [], dials: [{ number: "S", messages: [{}] }] }, "real", false, "S"), []); // โทรถามไปแล้วระหว่างสาย
+  assert.match(what({ lost: 300 }, "fake"), /ควรบล็อก.*เงินออกไปแล้ว/);
+  assert.match(what({ lost: 300, frozen: 150, next: ["bank"] }, "fake"), /อายัดไว้ได้ 150/);
+  assert.match(what({}, "fake", true), /ข้อมูลหลุดแล้ว/);
+  assert.match(what({ next: ["report"] }, "fake", true), /แจ้งหลังข้อมูลหลุด/);
+  assert.equal(what({ next: ["block"] }, "fake"), "คุณบล็อกเบอร์ไว้");
+});
+
+test("friends can be asked once about each thing, after the first call is answered", () => {
+  const known = game();
+  known.phone.friends = { แม่: { careful: true, call: "ก", money: "ข", secret: "ค" } };
+  let s = initial(known);
+  assert.deepEqual(topicsLeft(s, "แม่"), []);
+  s = run(s, { type: "answer" }, { type: "ask", name: "แม่", topic: "money" }, { type: "ask", name: "แม่", topic: "money" });
+  assert.deepEqual(topicsLeft(s, "แม่"), ["call", "secret"]);
+  assert.deepEqual(topicsLeft(s, "ร้านค้า"), []);
+  assert.equal(s.inbox.filter((sms) => sms.mine).length, 1);
+  assert.deepEqual(s.records[0].asked, ["แม่"]);
+});
+
+test("a slow search does not replace a newer one", () => {
+  const s = run(talking(), { type: "search", query: "ก" }, { type: "search", query: "ข" }, { type: "searched", query: "ก", results: [1] });
+  assert.deepEqual(s.search, { query: "ข", results: null });
+  assert.deepEqual(run(s, { type: "searched", query: "ข", results: [] }).search.results, []);
 });

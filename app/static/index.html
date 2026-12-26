@@ -20,7 +20,7 @@
     <div class="stage">
       <p id="hint"></p>
       <section class="phone" aria-label="มือถือของตัวละคร">
-        <div class="status" aria-hidden="true"><span>18:42</span><svg><use href="icons.svg?v=3#bars" /></svg><svg><use href="icons.svg?v=3#wifi" /></svg><svg><use href="icons.svg?v=3#battery" /></svg></div>
+        <div class="status" aria-hidden="true"><span>18:42</span><svg><use href="icons.svg?v=4#bars" /></svg><svg><use href="icons.svg?v=4#wifi" /></svg><svg><use href="icons.svg?v=4#battery" /></svg></div>
         <div id="notice"></div>
         <div id="screen"></div>
       </section>
@@ -34,6 +34,17 @@
         <button type="button" value="fake" class="cut">ตำรวจปลอม</button>
       </div>
       <button type="button" value="check" class="cut check">ยังไม่แน่ใจ ขอเช็กมือถือก่อน</button>
+    </dialog>
+    <dialog id="after" aria-labelledby="after-title">
+      <h2 id="after-title" tabindex="-1" autofocus>แล้วจะทำอะไรต่อ</h2>
+      <p>เลือกได้หลายข้อ หรือไม่เลือกเลยก็ได้</p>
+      <div class="next">
+        <button type="button" value="block" aria-pressed="false" class="cut">บล็อกเบอร์นี้</button>
+        <button type="button" value="station" aria-pressed="false" class="cut">โทรยืนยันกับสถานี</button>
+        <button type="button" value="bank" aria-pressed="false" class="cut">แจ้งธนาคารให้อายัดเงิน</button>
+        <button type="button" value="report" aria-pressed="false" class="cut">โทร 1441 แจ้งเรื่อง</button>
+      </div>
+      <button type="button" value="go" class="red cut check">ไปต่อ</button>
     </dialog>
     <p id="live" class="sr-only" aria-live="polite"></p>
     <noscript>เกมนี้ต้องเปิด JavaScript</noscript>

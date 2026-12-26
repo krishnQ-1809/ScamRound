@@ -8,9 +8,9 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from app import games, gemini, officer, summary
+from app import games, gemini, officer, search, summary
 from app.limits import Limiter
-from app.models import MAX_MESSAGES, CallRecord, Game, Message, Reply, Summary
+from app.models import MAX_MESSAGES, CallRecord, Found, Game, Message, Reply, Summary
 
 app = FastAPI(title="ScamDrill", docs_url=None, redoc_url=None)
 key = os.environ.get("GEMINI_API_KEY")
@@ -39,6 +39,11 @@ class DialRequest(BaseModel):
     messages: Annotated[list[Message], Field(max_length=MAX_MESSAGES)] = []  # ว่างคือเพิ่งโทรติด
     before: Annotated[list[Message], Field(max_length=MAX_MESSAGES)] = []  # ที่คุยกับเบอร์นี้ในสายก่อน ๆ
     ai: bool = False
+
+
+class SearchRequest(BaseModel):
+    game_id: str
+    query: Annotated[str, Field(min_length=1, max_length=60)]
 
 
 class SummaryRequest(BaseModel):
@@ -148,6 +153,11 @@ def dial(request: DialRequest, http: Request) -> Reply:
         return officer.dial(game, desk, [], before=request.before)
     check_messages(request.messages, officer.MAX_DIAL_MESSAGES)
     return officer.dial(game, desk, request.messages, speaker(http, request.ai), request.before)
+
+
+@app.post("/api/search")
+def look_up(request: SearchRequest) -> list[Found]:
+    return search.find(found(games.find_game(request.game_id)), request.query)
 
 
 @app.post("/api/summary")
