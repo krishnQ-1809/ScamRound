@@ -895,7 +895,7 @@ function goHome() {
 
 function showIntro() {
   showPage("intro", el("div", { class: "intro" },
-    el("h1", { label: "ScamDrill" }, el("span", {}, "Scam"), el("span", {}, "Drill")),
+    el("h1", { label: "ScamRound" }, el("span", {}, "Scam"), el("span", {}, "Round")),
     el("div", { class: "lead" },
       el("p", { class: "hook" }, el("span", {}, "มีคนโทรมา บอกว่าเป็นตำรวจ")),
       el("p", {}, el("span", {},

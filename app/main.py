@@ -12,7 +12,7 @@ from app import games, gemini, officer, search, summary
 from app.limits import Limiter
 from app.models import MAX_MESSAGES, CallRecord, Found, Game, Message, Reply, Summary
 
-app = FastAPI(title="ScamDrill", docs_url=None, redoc_url=None)
+app = FastAPI(title="ScamRound", docs_url=None, redoc_url=None)
 key = os.environ.get("GEMINI_API_KEY")
 generate = gemini.with_spare(
     gemini.make_generate(key, os.environ.get("GEMINI_MODEL") or gemini.MODEL),

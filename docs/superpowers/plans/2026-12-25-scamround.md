@@ -1,4 +1,4 @@
-# ScamDrill Implementation Plan
+# ScamRound Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax. Task 1 is written by the project owner: guide, never hand over a finished `leak_checker.py`.
 
@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.13 (uv), FastAPI, google-genai, pytest, HTML/CSS/JS ไม่มี build step, `node --test`, Docker, GitHub Actions, GHCR, Azure Container Apps
 
-**Spec:** `docs/superpowers/specs/2026-12-25-scamdrill-design.md`
+**Spec:** `docs/superpowers/specs/2026-12-25-scamround-design.md`
 
 ## สรุปสำหรับเจ้าของโปรเจกต์
 
@@ -256,7 +256,7 @@ def test_leaks(raw, expected): assert find_leaks(raw, CARD) == expected
 
 - [ ] **Step 1:** ขออนุญาตติดตั้ง Docker Desktop
 - [ ] **Step 2:** เขียน `Dockerfile` จาก `python:3.13-slim` ติดตั้งจาก `uv.lock` แบบไม่มี dev รันด้วยผู้ใช้ที่ไม่ใช่ root พอร์ต 8000 และให้ `.dockerignore` กัน `.env`, `.git`, `.venv`, `tests`, `eval`, `docs`
-- [ ] **Step 3:** `docker build -t scamdrill .` แล้ว `docker run --rm -p 8000:8000 scamdrill` เล่นจบได้โดยไม่มีคีย์ และ `docker run --rm scamdrill ls -a /app` ไม่มี `.env`
+- [ ] **Step 3:** `docker build -t scamround .` แล้ว `docker run --rm -p 8000:8000 scamround` เล่นจบได้โดยไม่มีคีย์ และ `docker run --rm scamround ls -a /app` ไม่มี `.env`
 - [ ] **Step 4:** workflow ช่วงแรกมีงาน `test`: `uv run pytest -q` และ `node --test tests/` ทำงานทุก push และ PR
 - [ ] **Step 5:** ค้นความลับในไฟล์และประวัติ git ทั้งหมด ขออนุญาตก่อนสร้าง repo บน GitHub และ push ตรวจว่า CI ผ่าน
 
@@ -267,7 +267,7 @@ def test_leaks(raw, expected): assert find_leaks(raw, CARD) == expected
 - [ ] **Step 1:** เจ้าของสมัคร Azure for Students และขออนุญาตติดตั้ง Azure CLI แล้ว `az login` เอง
 - [ ] **Step 2:** ขออนุญาตก่อนสร้างของบน Azure แล้วสร้าง resource group, Container Apps environment (`--logs-destination none`) และ container app: external ingress พอร์ต 8000, `--min-replicas 0 --max-replicas 1`, 0.25 vCPU, 0.5 GiB ตั้งงบเตือนไว้ด้วย
 - [ ] **Step 3:** สร้าง user-assigned managed identity พร้อม federated credential ที่ผูกกับ `main` ของ repo นี้ และให้สิทธิ์ Contributor เฉพาะ resource group ของโปรเจกต์นี้ วิธีนี้ไม่ต้องสร้าง Entra application ซึ่งบัญชีมหาลัยอาจไม่อนุญาต
-- [ ] **Step 4:** เพิ่มงาน `deploy` ที่รันเฉพาะ `main` หลัง `test` ผ่าน: push `ghcr.io/<owner>/scamdrill:${{ github.sha }}`, `azure/login@v2` แบบ OIDC, แล้ว `az containerapp update --image` ให้สิทธิ์ workflow แค่ `id-token: write`, `packages: write`, `contents: read` ขออนุญาตก่อนตั้ง image เป็นสาธารณะ
+- [ ] **Step 4:** เพิ่มงาน `deploy` ที่รันเฉพาะ `main` หลัง `test` ผ่าน: push `ghcr.io/<owner>/scamround:${{ github.sha }}`, `azure/login@v2` แบบ OIDC, แล้ว `az containerapp update --image` ให้สิทธิ์ workflow แค่ `id-token: write`, `packages: write`, `contents: read` ขออนุญาตก่อนตั้ง image เป็นสาธารณะ
 - [ ] **Step 5:** เจ้าของวาง Gemini key เป็น secret ของ container app เอง แล้วอ้างผ่าน `GEMINI_API_KEY=secretref:...`
 - [ ] **Step 6:** แก้คำหนึ่งคำแล้ว push ตรวจว่าลิงก์สาธารณะเปลี่ยนเอง เล่นจบบนมือถือจริง และจดเวลาที่เปิดครั้งแรกหลังระบบหลับ
 
