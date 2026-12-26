@@ -383,11 +383,20 @@ function render(cause) {
   renderHint();
   renderDesk();
   screen.parentElement.dataset.app = state.screen === "incoming" ? "" : state.screen;
+  const typing = Boolean(document.activeElement?.closest(".speak form"));
   screen.replaceChildren(...VIEWS[state.screen](cause));
+  showLatest();
+  if (state.deciding) return;
+  // จอสัมผัส: ยังไม่เปิดแป้นพิมพ์เองตอนเริ่มคุย ให้อ่านคำพูดเขาก่อน แตะช่องเมื่อไรค่อยพิมพ์
+  const quiet = matchMedia("(pointer: coarse)").matches && !typing;
+  screen.querySelector(quiet ? ".log" : "#say")?.focus({ preventScroll: true });
+}
+
+function showLatest() {
   const log = screen.querySelector(".log");
   if (log) log.scrollTop = log.scrollHeight;
-  if (!state.deciding) document.getElementById("say")?.focus({ preventScroll: true });
 }
+window.addEventListener("resize", showLatest); // แป้นพิมพ์เปิดปิดแล้วจอเปลี่ยนขนาด
 
 function showPage(mode, content) {
   document.body.dataset.mode = mode;
