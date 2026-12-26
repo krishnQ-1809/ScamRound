@@ -1,16 +1,22 @@
 """API ของเกม และเสิร์ฟหน้าเว็บ"""
 
+import os
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from app import games, officer, summary
+from app import games, gemini, officer, summary
+from app.limits import Limiter
 from app.models import CallRecord, Game, Message, Reply, Summary
 
 app = FastAPI(title="ScamDrill", docs_url=None, redoc_url=None)
+generate = gemini.make_generate(
+    os.environ.get("GEMINI_API_KEY"), os.environ.get("GEMINI_MODEL") or gemini.MODEL
+)
+limiter = Limiter(per_ip=60, window=600, per_day=int(os.environ.get("AI_DAILY_LIMIT") or 200))
 
 
 class GameRequest(BaseModel):
@@ -21,6 +27,7 @@ class ChatRequest(BaseModel):
     game_id: str
     call_index: int
     messages: Annotated[list[Message], Field(min_length=1, max_length=14)]
+    ai: bool = False  # ผู้เล่นต้องเลือกเอง
 
 
 class DialRequest(BaseModel):
@@ -38,6 +45,12 @@ def found(game: Game | None) -> Game:
     if game is None:
         raise HTTPException(404, "ไม่พบเกมนี้")
     return game
+
+
+def address(http: Request) -> str:
+    """IP ที่ตัวกลางเติมให้อยู่ขวาสุด ค่าทางซ้ายผู้ใช้ปลอมได้"""
+    forwarded = http.headers.get("x-forwarded-for", "").split(",")[-1].strip()
+    return forwarded or (http.client.host if http.client else "")
 
 
 def check_call(game: Game, call_index: int) -> None:
@@ -70,6 +83,12 @@ def healthz() -> dict:
     return {"ok": True}
 
 
+@app.get("/api/options")
+def options() -> dict:
+    """มี AI ให้เลือกไหม"""
+    return {"ai": generate is not None}
+
+
 @app.get("/api/characters")
 def characters(skip: str = "") -> list[dict]:
     """ตัวละครที่สุ่มมาให้เลือกรอบนี้"""
@@ -96,11 +115,12 @@ def new_game(request: GameRequest) -> dict:
 
 
 @app.post("/api/chat")
-def chat(request: ChatRequest) -> Reply:
+def chat(request: ChatRequest, http: Request) -> Reply:
     game = found(games.find_game(request.game_id))
     check_call(game, request.call_index)
     check_messages(request.messages)
-    return officer.reply(game, request.call_index, request.messages)
+    use_ai = request.ai and generate and limiter.allow(address(http))
+    return officer.reply(game, request.call_index, request.messages, generate if use_ai else None)
 
 
 @app.post("/api/dial")

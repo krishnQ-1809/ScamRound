@@ -431,6 +431,14 @@ dialog h2 { margin: 6px 0 28px; font-size: clamp(34px, 3.9vw, 60px); line-height
 .choices .cut:hover { background: #fff; text-shadow: -1px 0 #35d6d0, 1px 0 #e0564d; }
 .choices .cut:focus-visible { outline-color: #050809; }
 .check { width: 100%; font-size: 18px; }
+/* เลือกว่าจะคุยกับ AI หรือคุยตามบท */
+.ask { min-height: 100dvh; padding: 32px max(64px, 5vw); display: flex; flex-direction: column; justify-content: center; align-items: flex-start; }
+.ask h1 { margin-bottom: 28px; font-size: clamp(34px, 3.9vw, 60px); line-height: 1.3; outline: none; }
+.ask .choices { width: min(660px, 100%); margin-bottom: 20px; }
+.ask .cut { display: flex; flex-direction: column; justify-content: flex-start; gap: 4px; padding: 18px 20px 22px; text-align: left; }
+.ask .cut span { font-size: 16px; font-weight: 500; line-height: 1.55; }
+.ask p { max-width: 640px; margin-left: -10px; font-size: 16px; line-height: 1.85; }
+.ask p span { padding: 4px 10px; background: #050809d9; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 
 .summary > header { min-height: 92dvh; padding: 32px max(64px, 5vw); display: flex; flex-direction: column; justify-content: center; align-items: flex-start; }
 .summary h1 { font-size: clamp(44px, 5.6vw, 92px); line-height: 1.2; }
@@ -464,6 +472,9 @@ dialog h2 { margin: 6px 0 28px; font-size: clamp(34px, 3.9vw, 60px); line-height
 @media (orientation: landscape) and (max-height: 560px) {
   dialog h2 { margin: 2px 0 14px; font-size: 32px; }
   .choices .cut { min-height: 72px; font-size: 20px; }
+  .ask { padding: 16px 48px; }
+  .ask h1 { margin-bottom: 14px; font-size: 32px; }
+  .ask p, .ask .cut span { font-size: 14px; }
   .summary h1 { font-size: 40px; }
   .summary h1 br { display: none; }
   .summary header ul { margin: 10px 0 16px -10px; gap: 8px; font-size: 16px; }
@@ -474,6 +485,11 @@ dialog h2 { margin: 6px 0 28px; font-size: clamp(34px, 3.9vw, 60px); line-height
   dialog h2 { margin-bottom: 18px; font-size: clamp(28px, 8.6vw, 52px); }
   .choices .cut { min-height: 88px; font-size: 21px; }
   .check { font-size: 16px; }
+  .ask { padding: 24px; justify-content: flex-end; }
+  .ask h1 { margin-bottom: 18px; font-size: clamp(28px, 8.6vw, 52px); }
+  .ask .choices { width: 100%; grid-template-columns: 1fr; }
+  .ask p { margin-left: 0; font-size: 15px; }
+  .ask p span { padding: 0; background: none; }
   .summary > header { padding: 24px 24px 32px; justify-content: flex-end; }
   .summary h1 { font-size: clamp(36px, 11vw, 68px); }
   .summary header ul { margin: 14px 0 22px -10px; font-size: 16px; }

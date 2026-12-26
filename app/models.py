@@ -108,9 +108,20 @@ class Transfer(BaseModel):
     payee: str
 
 
+class Brief(BaseModel):
+    """ใบบทของ AI เฉพาะส่วนที่ต่างกันในแต่ละบทบาท"""
+
+    goal: str
+    style: str
+    doubt: str  # ทำอย่างไรเมื่อโดนสงสัย
+    wants: list[Literal["national_id", "bank_account", "otp"]]  # ข้อมูลที่อยากได้
+
+
 class Script(BaseModel):
     id: str
     kind: Kind
+    brief: Brief
+    keep: list[int]  # ประโยคใน fallback ที่ต้องพูดแม้ใช้ AI เพราะหน้าเฉลยอ้างถึง
     caller: str
     opener: str
     fallback: list[str]

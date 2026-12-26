@@ -220,6 +220,8 @@ def test_leaks(raw, expected): assert find_leaks(raw, CARD) == expected
 
 ### Task 6: ต่อ Gemini
 
+> **ทำแล้ว 2026-12-26 เฉพาะส่วนที่ไม่ต้องใช้คีย์:** `app/gemini.py`, `app/prompt.py`, ตัวกรอง `officer.is_allowed`, `app/limits.py` และหน้าเลือกคุยกับ AI เรียกผ่าน `httpx` ตรง ๆ แทน `google-genai` เพื่อไม่ต้องเพิ่มแพ็กเกจและเปลี่ยนเจ้าได้ง่าย เหลือ Step 1 (เจ้าของสร้างคีย์), การคุยกับ Gemini จริงใน Step 4 และ Step 5 ก่อนเปิดสาธารณะให้เทียบ AI 2-3 เจ้าด้วยบทเดียวกัน
+
 **Files:** Create `app/gemini.py`, `.env.example`; Modify `app/main.py`; Test `tests/test_gemini.py`; เพิ่ม `google-genai`
 
 **Interfaces — Produces:** `gemini.make_generate(api_key: str | None, model: str) -> Generate | None` คืน `None` เมื่อไม่มีคีย์

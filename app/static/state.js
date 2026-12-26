@@ -3,14 +3,15 @@
 export const MAX_TURNS = 6;
 export const MAX_LENGTH = 300;
 
-export function initial(game) {
+export function initial(game, ai = false) {
   return {
     game,
+    ai, // ผู้เล่นเลือกคุยกับ AI
     screen: "incoming",
     deciding: false, // กำลังเปิดหน้าถามว่าจริงหรือปลอม
     phase: "ringing", // ringing → talking → ended → (สายถัดไป หรือ summary)
     callIndex: 0,
-    records: game.calls.map(() => ({ messages: [], verdict: null, lost: 0, dialed: [] })),
+    records: game.calls.map(() => ({ messages: [], verdict: null, lost: 0, dialed: [], scripted: 0 })),
     draft: "",
     pending: false,
     error: null,
@@ -99,10 +100,13 @@ export function reduce(state, action) {
 
     case "replied": {
       if (!state.pending || action.callIndex !== state.callIndex) return state;
-      const { text, sms, transfer, ended } = action.reply;
+      const { text, source, sms, transfer, ended } = action.reply;
       return {
         ...state,
-        records: addMessage(state, "officer", text),
+        records: updateRecord(state, ({ messages, scripted }) => ({
+          messages: [...messages, { role: "officer", text }],
+          scripted: scripted + (source === "script" ? 1 : 0),
+        })),
         pending: false,
         phase: ended ? "ended" : "talking",
         transfer: transfer ?? state.transfer,

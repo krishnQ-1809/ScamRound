@@ -90,6 +90,7 @@ async function send() {
       game_id: game.game_id,
       call_index: callIndex,
       messages: state.records[callIndex].messages,
+      ai: state.ai,
     });
     if (state.game !== game) return;
     dispatch({ type: "replied", callIndex, reply });
@@ -486,6 +487,17 @@ function slipsSection(slips) {
       : el("p", {}, "ไม่พบเลขบัตรประชาชน เลขบัญชี หรือรหัส OTP ครบชุดในสิ่งที่คุณพิมพ์"));
 }
 
+// บอกตอนจบเท่านั้น ถ้าบอกระหว่างสายจะใบ้คำตอบ เพราะคำตอบของตัวจริงโดนคัดออกบ่อยกว่า
+function aiSection(records) {
+  const replies = records.reduce((sum, { messages }) => sum + messages.filter(({ role }) => role === "player").length, 0);
+  const scripted = records.reduce((sum, record) => sum + record.scripted, 0);
+  return el("section", {},
+    el("h2", {}, "คำตอบจาก AI"),
+    el("p", {}, scripted
+      ? `มี ${scripted} จาก ${replies} คำตอบที่มาจากบทที่เขียนไว้ เพราะ AI ไม่ว่างหรือตอบแบบที่ใช้ในเกมไม่ได้`
+      : "ทุกคำตอบมาจาก AI ส่วนประโยคที่ใช้เป็นจุดสังเกตเขียนไว้ล่วงหน้า"));
+}
+
 function summaryPage() {
   const { summary, error } = state;
   if (!summary) {
@@ -511,6 +523,7 @@ function summaryPage() {
         : el("p", {}, "คุณวางสายก่อนเจอจุดสังเกต การวางสายเร็วเป็นวิธีที่ปลอดภัย"),
         ...actions.map(([what, why]) => el("p", { class: "did" }, el("b", {}, what), ` ${why}`))))),
     slipsSection(slips),
+    state.ai ? aiSection(records) : null,
     el("section", {},
       el("h2", {}, "ในชีวิตจริง"),
       el("div", {},
@@ -568,18 +581,43 @@ async function waiting(trigger, label, work) {
   trigger.disabled = false;
 }
 
+async function get(path) {
+  const response = await fetch(path, { signal: AbortSignal.timeout(20000) });
+  if (!response.ok) throw new Error(`${path} ${response.status}`);
+  return response.json();
+}
+
+let useAi = null; // null = ยังไม่ได้ถาม ถามใหม่ทุกครั้งที่เริ่มจากหน้าหลัก
+
 function start({ currentTarget: trigger }) {
   waiting(trigger, trigger.querySelector("b") ?? trigger, async () => {
-    const response = await fetch(`/api/characters?skip=${state?.game.phone.id ?? ""}`, { signal: AbortSignal.timeout(20000) });
-    if (!response.ok) throw new Error(`characters ${response.status}`);
-    choosePage(await response.json());
+    if (useAi === null) {
+      if ((await get("/api/options")).ai) return askPage();
+      useAi = false;
+    }
+    choosePage(await get(`/api/characters?skip=${state?.game.phone.id ?? ""}`));
   });
+}
+
+// ข้อความจะออกไปถึง Google จึงต้องให้ผู้เล่นเลือกเองก่อน
+function askPage() {
+  const choice = (ai, title, about) => el("button", {
+    type: "button", class: "cut", on: ["click", (event) => { useAi = ai; start(event); }],
+  }, el("b", {}, title), el("span", {}, about));
+  showPage("ask", el("div", { class: "ask" },
+    el("h1", { tabIndex: -1 }, "คุยแบบไหนดี"),
+    el("div", { class: "choices" },
+      choice(true, "คุยกับ AI", "ตอบตามที่คุณพิมพ์ เฉพาะอายุ 18 ปีขึ้นไป และอยู่ในไทย"),
+      choice(false, "คุยตามบท", "คำตอบเขียนไว้แล้ว ไม่ส่งข้อความไปที่อื่น")),
+    el("p", {}, el("span", {},
+      "ถ้าคุยกับ AI สิ่งที่คุณพิมพ์จะถูกส่งให้ Google ซึ่งอาจมีคนอ่านและนำไปพัฒนาบริการ อย่าพิมพ์ข้อมูลจริงของคุณ"))));
+  page.querySelector("h1").focus({ preventScroll: true });
 }
 
 function choosePage(cast) {
   const pick = (person) => ({ currentTarget: trigger }) =>
     waiting(trigger, trigger.querySelector(".about b"), async () => {
-      state = initial(await post("/api/game", { character: person.id }));
+      state = initial(await post("/api/game", { character: person.id }), useAi);
       layDesk();
       showStory();
     });
@@ -598,6 +636,7 @@ function choosePage(cast) {
 }
 
 function goHome() {
+  useAi = null;
   showIntro();
   document.querySelector(".intro .ring").focus({ preventScroll: true });
 }
