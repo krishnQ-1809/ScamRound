@@ -202,6 +202,7 @@ body[data-mode="choose"] .scene { display: none; }
 #notice .new { animation: wipe 0.3s steps(8); }
 #notice button::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 44px; background: #246a90; }
 #notice svg { position: relative; justify-self: center; width: 22px; height: 22px; }
+#notice .avatar { position: relative; justify-self: center; width: 34px; height: 34px; }
 #notice b, .list b { display: block; }
 #notice .oncall { background: var(--answer); }
 #notice .oncall::before { background: #17593a; }
@@ -238,11 +239,10 @@ body[data-mode="choose"] .scene { display: none; }
 .app .scroll { flex: 1; min-height: 0; overflow-y: auto; }
 .app small, .app .dim { font-size: 13px; color: #5f6368; }
 .app h3 { margin: 0; font-size: 16px; }
-.avatar { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: #dbe7f8; color: #1b4f96; font-size: 19px; font-weight: 700; line-height: 1; }
-.avatar svg { width: 24px; height: 24px; }
+.avatar { flex: none; display: block; width: 50px; height: 50px; border-radius: 50%; background: #dbe7f8; }
 
 /* ข้อความ: รายชื่อห้อง แล้วกดเข้าไปอ่าน */
-.rooms button { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: 0 14px; width: 100%; min-height: 72px; padding: 8px 18px; border: 0; background: none; text-align: left; }
+.rooms button { display: grid; grid-template-columns: 50px minmax(0, 1fr) auto; align-items: center; gap: 0 14px; width: 100%; min-height: 72px; padding: 8px 18px; border: 0; background: none; text-align: left; }
 .rooms button:hover { background: #f1f4f8; }
 .rooms .avatar { grid-row: 1 / 3; }
 .rooms b { align-self: end; font-weight: 400; font-size: 16px; }
@@ -250,10 +250,12 @@ body[data-mode="choose"] .scene { display: none; }
 .rooms .peek { align-self: start; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: #5f6368; font-size: 14px; }
 .rooms .dot { justify-self: end; width: 11px; height: 11px; border-radius: 50%; background: #1a66c9; }
 .rooms .fresh b, .rooms .fresh .peek { font-weight: 700; color: #1f1f1f; }
-.app .bar .avatar { width: 36px; height: 36px; margin-right: 8px; font-size: 16px; }
+.app .bar .avatar { width: 40px; height: 40px; margin-right: 10px; }
 .chat { padding: 8px 16px 18px; display: flex; flex-direction: column; gap: 4px; }
 .chat small { align-self: center; margin: 14px 0 6px; }
 .chat p { align-self: flex-start; max-width: 82%; padding: 9px 15px; border-radius: 20px 20px 20px 5px; background: #eceff3; overflow-wrap: anywhere; }
+.chat p:not(.mine) { margin-left: 42px; max-width: calc(82% - 20px); }
+.chat .avatar { align-self: flex-start; width: 34px; height: 34px; margin-bottom: -38px; } /* รูปอยู่ข้างข้อความ ไม่กินบรรทัด */
 .chat .mine { align-self: flex-end; border-radius: 20px 20px 5px 20px; background: #1a66c9; color: #fff; }
 .noreply { padding: 14px 18px; border-top: 1px solid #e4e6e9; text-align: center; font-size: 13px; color: #5f6368; }
 
@@ -281,7 +283,7 @@ body[data-mode="choose"] .scene { display: none; }
 .app .act:disabled { background: #e4e6e9; color: #5f6368; }
 .app .act svg { width: 20px; height: 20px; }
 .app .act small { display: block; margin: 0; font-weight: 400; color: inherit; }
-.chat .act { align-self: flex-start; width: auto; margin-top: 6px; }
+.chat .act { align-self: flex-start; width: auto; margin: 6px 0 0 42px; }
 
 /* แจ้งความ */
 .report { padding: 16px 18px; border-bottom: 8px solid #f1f2f4; }
@@ -351,7 +353,7 @@ body[data-mode="choose"] .scene { display: none; }
 .idc .sample { left: 26.500cqw; top: 49.200cqw; padding: 0.8cqw 1.500cqw; border: 0.4cqw solid #b3261e; border-radius: 0.8cqw; color: #b3261e; font-weight: 700; }
 .idc .face { right: 4cqw; bottom: 4cqw; width: 20cqw; height: 25cqw; overflow: hidden; background: repeating-linear-gradient(#9aa7ad 0 0.25cqw, #f3f6f7 0.25cqw 4.1cqw); }
 .idc .face svg { display: block; width: 100%; height: 100%; }
-.avatar.me { overflow: hidden; background: #f3f6f7; }
+.avatar.me { display: grid; width: 44px; height: 44px; overflow: hidden; background: #f3f6f7; }
 .avatar.me svg { width: 100%; height: 125%; align-self: start; }
 
 /* สมุดบัญชี เปิดหน้าแรกไว้ */

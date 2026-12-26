@@ -1,6 +1,8 @@
 """แอปค้นหา และธงที่ผู้เล่นปักไว้"""
 
 import json
+import re
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -13,6 +15,7 @@ from app.search import find
 from app.summary import review
 
 client = TestClient(main.app)
+STATIC = Path(__file__).parent.parent / "app/static"
 
 
 def game_of(*scripts: str, character: str = "manee"):
@@ -79,6 +82,16 @@ def test_flags_are_matched_with_the_clues():
     clues, doubted = review(messages, script)
     assert [clue.flagged for clue in clues] == [True, False]
     assert doubted == ["สวัสดีครับ", "รีบหน่อยครับ"]
+
+
+def test_everyone_who_sends_a_message_has_a_picture():
+    code = (STATIC / "app.js").read_text(encoding="utf-8")
+    for person in PERSONAS.values():
+        for index in range(len(person.contacts)):
+            assert (STATIC / "photos" / f"{person.id}-{index}.svg").exists()
+        for sender in {sms.sender for sms in person.inbox} - set(person.contacts):
+            logo = re.search(f'{sender}: "(\\w+)"', code)
+            assert logo and (STATIC / "photos" / f"org-{logo[1]}.svg").exists(), sender
 
 
 def test_every_character_has_someone_to_ask():

@@ -224,7 +224,17 @@ const spaced = (digits) => group(digits, [1, 4, 5, 2, 1]).replaceAll("-", " ");
 const accountNo = (digits) => group(digits, [3, 1, 5, 1]);
 const facts = (pairs) => el("dl", {}, ...pairs.flatMap(([label, value]) => [el("dt", {}, label), el("dd", {}, value)]));
 // ตัวอักษรแรกของชื่อ ข้ามสระที่เขียนนำหน้า
-const avatar = (name) => el("span", { class: "avatar", ariaHidden: "true" }, name.replace(/^[เแโใไ]/, "")[0]);
+// ผู้ส่งอัตโนมัติใช้โลโก้สมมติ ข้อความปลอมใช้ชื่อสถานีเดียวกัน จึงได้โลโก้เดียวกันเหมือนในมือถือจริง
+const LOGOS = {
+  ธนาคารสมมติ: "bank", แจ้งความออนไลน์: "police", ส่งไวขนส่ง: "parcel", ชมรมปลากัด: "fish",
+  ตลาดเช้า: "market", เน็ตบ้าน: "wifi", คลินิกใกล้บ้าน: "clinic", แพปลา: "pier",
+};
+// รูปโปรไฟล์ของคนรู้จัก ชื่อไฟล์คือ id ตัวละคร กับลำดับใน contacts
+function avatar(name) {
+  const { id, contacts } = state.game.phone;
+  const file = contacts.includes(name) ? `${id}-${contacts.indexOf(name)}` : `org-${LOGOS[name] ?? "police"}`;
+  return el("img", { class: "avatar", src: `photos/${file}.svg`, alt: "" });
+}
 
 const place = (id) => el("img", { class: "place", src: `places/${id}.webp`, alt: "" });
 
@@ -340,12 +350,15 @@ const VIEWS = {
   thread() {
     const { thread } = state;
     let shown = null; // บอกเวลาเฉพาะตอนที่เวลาเปลี่ยน
+    let theirs = false; // รูปขึ้นเฉพาะข้อความแรกที่เขาส่งติดกัน
     const bubbles = state.inbox.filter(({ sender }) => sender === thread).reverse()
       .flatMap(({ text, time = "วันนี้ 18:42", mine }) => {
         const number = text.match(/0X-XXX-\d{4}/)?.[0];
         const stamp = time === shown ? [] : [el("small", {}, time)];
+        const first = !mine && !(theirs && !stamp.length);
         shown = time;
-        return [...stamp, el("p", { class: mine ? "mine" : "" }, text), ...(number ? [dialButton(number)] : [])];
+        theirs = !mine;
+        return [...stamp, first ? avatar(thread) : null, el("p", { class: mine ? "mine" : "" }, text), ...(number ? [dialButton(number)] : [])];
       });
     const [view] = appPage(bar(thread, { before: avatar(thread), back: "messages" }), el("div", { class: "chat" }, ...bubbles));
     const { contacts, friends } = state.game.phone;
@@ -529,7 +542,7 @@ function renderNotice(cause) {
   if (state.unread) {
     const { sender, text } = state.inbox.find((sms) => sms.fresh);
     notice.append(el("button", { type: "button", class: cause === "sms" ? "new" : "", on: ["click", () => read(sender)] },
-      icon("messages"), el("span", {}, el("b", {}, sender), text)));
+      avatar(sender), el("span", {}, el("b", {}, sender), text)));
   }
   if (["phone", "incoming", "dial", "past"].includes(state.screen)) return;
   const [text, action] = state.dial ? ["กำลังโทรออก แตะเพื่อกลับ", () => open("dial")] : {
