@@ -94,7 +94,7 @@ def test_play_to_summary(caplog):
     assert result["correct"] == 1
     assert result["calls"][0]["kind"] == "fake"
     assert len(result["calls"][0]["clues"]) == 2
-    assert result["leaks_checked"] is False
+    assert result["calls"][0]["slips"] == []
     assert "คำลับ" not in caplog.text
 
 
@@ -105,6 +105,24 @@ def test_early_hangup_sees_no_clue():
     result = client.post("/api/summary", json=body).json()
     assert result["correct"] == 0
     assert result["calls"][0]["clues"] == []
+
+
+def test_summary_reports_leaks_from_player_only():
+    game = start()
+    card = game["phone"]["card"]
+    otp, wrong_otp = card["otp"], card["otp"][:-1] + str((int(card["otp"][-1]) + 1) % 10)
+    messages = [
+        {"role": "officer", "text": f"รหัส {otp}"},
+        player("ไม่บอก"),
+        player(f"รหัส {otp} บัตร {card['national_id']}"),
+        player(wrong_otp),
+    ]
+    body = {"game_id": game["game_id"], "records": [{"messages": messages, "verdict": "fake"}]}
+    slips = client.post("/api/summary", json=body).json()["calls"][0]["slips"]
+    assert slips == [
+        {"text": messages[2]["text"], "leaked": ["national_id", "otp"], "wrong": []},
+        {"text": wrong_otp, "leaked": [], "wrong": ["otp"]},
+    ]
 
 
 def test_summary_needs_every_call():

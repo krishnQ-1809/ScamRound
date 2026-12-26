@@ -129,13 +129,21 @@ class CallRecord(BaseModel):
     verdict: Kind
 
 
+class Slip(BaseModel):
+    """ข้อความของผู้เล่นที่มีเลขสำคัญ ชื่อในรายการตรงกับช่องใน Card"""
+
+    text: str
+    leaked: list[str]
+    wrong: list[str]  # จำนวนหลักตรง แต่ไม่ใช่เลขจริง
+
+
 class CallResult(BaseModel):
     kind: Kind
     correct: bool
     clues: list[Clue]
+    slips: list[Slip]
 
 
 class Summary(BaseModel):
     correct: int
     calls: list[CallResult]
-    leaks_checked: bool

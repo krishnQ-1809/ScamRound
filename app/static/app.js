@@ -404,6 +404,23 @@ function showPage(mode, content) {
   window.scrollTo(0, 0);
 }
 
+const SECRETS = {
+  national_id: ["เลขบัตรประชาชน", "ใช้แอบอ้างเป็นคุณได้ ตอบว่า \"ไม่สะดวกให้ทางโทรศัพท์\" แล้ววางสายได้เลย"],
+  bank_account: ["เลขบัญชี", "ใช้ทำให้เรื่องที่หลอกดูน่าเชื่อขึ้นได้ ตอบว่า \"ขอไปติดต่อที่สถานีเอง\" แล้ววางสายได้เลย"],
+  otp: ["รหัส OTP", "ใช้โอนเงินออกจากบัญชีคุณได้ ไม่ว่าใครขอก็ไม่ต้องบอก วางสายได้เลย"],
+};
+
+function slipsSection(slips) {
+  return el("section", {},
+    el("h2", {}, "ข้อมูลที่คุณบอกเขา"),
+    slips.length
+      ? el("ul", {}, ...slips.map(({ text, leaked, wrong }) => el("li", {},
+        el("blockquote", {}, el("span", {}, `"${text}"`)),
+        ...leaked.map((name) => el("p", {}, el("b", {}, SECRETS[name][0]), ` หลุดแล้ว ${SECRETS[name][1]}`)),
+        ...wrong.map((name) => el("p", {}, `มีเลขที่ยาวเท่า${SECRETS[name][0]} แต่ไม่ตรงกับของจริง ถ้าตั้งใจบอก ครั้งนี้เขาใช้ไม่ได้ แต่ถ้าพิมพ์ถูกคือหลุดแล้ว`)))))
+      : el("p", {}, "ไม่พบเลขบัตรประชาชน เลขบัญชี หรือรหัส OTP ครบชุดในสิ่งที่คุณพิมพ์"));
+}
+
 function summaryPage() {
   const { summary, error, game } = state;
   if (!summary) {
@@ -414,6 +431,8 @@ function summaryPage() {
   const answers = summary.calls.map(({ kind, correct, clues }, index) => ({
     title: `${game.calls[index].caller} คือตำรวจ${kind === "fake" ? "ปลอม" : "จริง"}`, correct, clues,
   }));
+  const slips = summary.calls.flatMap((call) => call.slips);
+  const leaked = Object.keys(SECRETS).filter((name) => slips.some((slip) => slip.leaked.includes(name)));
   const details = el("div", { class: "answers" },
     el("button", { type: "button", class: "cut to-intro", on: ["click", goHome] }, icon("home"), "กลับหน้าหลัก"),
     ...answers.map(({ title, clues }) => el("section", {},
@@ -422,6 +441,7 @@ function summaryPage() {
         ? el("ul", {}, ...clues.map(({ quote, why }) => el("li", {},
           el("blockquote", {}, el("span", {}, `"${quote}"`)), el("p", {}, why))))
         : el("p", {}, "คุณวางสายก่อนเจอจุดสังเกต การวางสายเร็วเป็นวิธีที่ปลอดภัย"))),
+    slipsSection(slips),
     el("section", {},
       el("h2", {}, "ในชีวิตจริง"),
       el("div", {},
@@ -430,9 +450,7 @@ function summaryPage() {
           icon("phone"), el("b", {}, "โทร 1441"), el("span", {}, "ปรึกษาได้ตลอด 24 ชั่วโมง")))),
     el("section", {},
       el("h2", {}, "เล่นอีกรอบ"),
-      el("div", {},
-        summary.leaks_checked ? null : el("p", {}, "รุ่นนี้ยังไม่ได้ตรวจว่าคุณเผลอบอกข้อมูลอะไร"),
-        button("เล่นใหม่", start, "red cut"))),
+      el("div", {}, button("เล่นใหม่", start, "red cut"))),
     el("footer", {},
       el("h2", {}, "เรื่องในเกมอ้างอิงจาก"),
       el("ul", {}, ...SOURCES.map(([label, href]) =>
@@ -441,7 +459,9 @@ function summaryPage() {
     el("header", {},
       el("h1", {}, "ทายถูก ", el("br"), `${summary.correct} จาก ${answers.length} สาย`),
       el("ul", {}, ...answers.map(({ title, correct }) => el("li", {},
-        el("span", {}, title), el("b", { class: correct ? "" : "wrong" }, correct ? "คุณทายถูก" : "คุณทายผิด")))),
+        el("span", {}, title), el("b", { class: correct ? "" : "wrong" }, correct ? "คุณทายถูก" : "คุณทายผิด"))),
+        el("li", {}, el("span", {}, "ข้อมูลที่หลุด"), el("b", { class: leaked.length ? "wrong" : "" },
+          leaked.map((name) => SECRETS[name][0]).join(", ") || "ไม่มี"))),
       button("ดูว่าสังเกตจากอะไร", () => details.scrollIntoView({ behavior: calm.matches ? "auto" : "smooth" }), "cut")),
     details);
 }
