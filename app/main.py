@@ -29,7 +29,6 @@ class ChatRequest(BaseModel):
     game_id: str
     call_index: int
     messages: Annotated[list[Message], Field(min_length=1, max_length=MAX_MESSAGES)]
-    ai: bool = False  # ผู้เล่นต้องเลือกเอง
 
 
 class DialRequest(BaseModel):
@@ -38,7 +37,6 @@ class DialRequest(BaseModel):
     number: str
     messages: Annotated[list[Message], Field(max_length=MAX_MESSAGES)] = []  # ว่างคือเพิ่งโทรติด
     before: Annotated[list[Message], Field(max_length=MAX_MESSAGES)] = []  # ที่คุยกับเบอร์นี้ในสายก่อน ๆ
-    ai: bool = False
 
 
 class SearchRequest(BaseModel):
@@ -68,10 +66,8 @@ def check_call(game: Game, call_index: int) -> None:
         raise HTTPException(422, "ไม่มีสายนี้")
 
 
-def speaker(http: Request, ai: bool) -> officer.Generate | None:
-    """None คือผู้เล่นเลือกคุยตามบท"""
-    if not ai:
-        return None
+def speaker(http: Request) -> officer.Generate:
+    """AI ที่จะพูด ถ้าไม่มีคีย์หรือเกินโควตา เกมหยิบบทสำรองแทน"""
     return generate if generate and limiter.allow(address(http)) else officer.busy
 
 
@@ -98,12 +94,6 @@ async def add_headers(request, call_next):
 @app.get("/healthz")
 def healthz() -> dict:
     return {"ok": True}
-
-
-@app.get("/api/options")
-def options() -> dict:
-    """มี AI ให้เลือกไหม"""
-    return {"ai": generate is not None}
 
 
 @app.get("/api/characters")
@@ -135,8 +125,8 @@ def new_game(request: GameRequest) -> dict:
 def chat(request: ChatRequest, http: Request) -> Reply:
     game = found(games.find_game(request.game_id))
     check_call(game, request.call_index)
-    check_messages(request.messages, officer.MAX_AI_MESSAGES if request.ai else officer.MAX_PLAYER_MESSAGES)
-    return officer.reply(game, request.call_index, request.messages, speaker(http, request.ai))
+    check_messages(request.messages, officer.MAX_PLAYER_MESSAGES)
+    return officer.reply(game, request.call_index, request.messages, speaker(http))
 
 
 @app.post("/api/dial")
@@ -152,7 +142,7 @@ def dial(request: DialRequest, http: Request) -> Reply:
     if not request.messages:
         return officer.dial(game, desk, [], before=request.before)
     check_messages(request.messages, officer.MAX_DIAL_MESSAGES)
-    return officer.dial(game, desk, request.messages, speaker(http, request.ai), request.before)
+    return officer.dial(game, desk, request.messages, speaker(http), request.before)
 
 
 @app.post("/api/search")

@@ -1,4 +1,4 @@
-"""เลือกคำตอบของคนที่โทรมา จาก AI หรือจากบทที่เขียนไว้ และคนที่รับสายตอนผู้เล่นโทรเช็ก"""
+"""คำตอบของคนที่โทรมา จาก AI หรือจากบทสำรองตอน AI ใช้ไม่ได้ และคนที่รับสายตอนผู้เล่นโทรเช็ก"""
 
 import logging
 import re
@@ -18,8 +18,7 @@ log = logging.getLogger(__name__)
 # รับใบบทกับบทสนทนา คืน JSON ตามแบบของ Spoken เปลี่ยนเจ้าของ AI ได้โดยส่งฟังก์ชันอื่นมาแทน
 Generate = Callable[[str, list[Message]], str]
 
-MAX_PLAYER_MESSAGES = 6  # คุยตามบท
-MAX_AI_MESSAGES = 40  # คุยกับ AI ปกติจบเพราะมีคนวางสาย เลขนี้กันโควตาหมด
+MAX_PLAYER_MESSAGES = 40  # ปกติจบเพราะมีคนวางสาย เลขนี้กันโควตาหมด
 MAX_DIAL_MESSAGES = 10  # คุยกับคนรับสายตอนโทรไปเช็ก
 REMEMBERED = 20  # คนรับสายจำข้อความจากสายก่อน ๆ ได้เท่านี้
 MAX_MESSAGE_LENGTH = 300
@@ -228,24 +227,18 @@ def written(script: Script, step: int) -> Reply:
     )
 
 
-def reply(
-    game: Game, call_index: int, messages: list[Message], generate: Generate | None = None
-) -> Reply:
-    """generate ว่างคือผู้เล่นเลือกคุยตามบท"""
+def reply(game: Game, call_index: int, messages: list[Message], generate: Generate = busy) -> Reply:
     script = game.calls[call_index].script
 
-    def by_script(step: int) -> Reply:
-        """ตอบตามบท ถ้าเขาเพิ่งบอกว่ามีคนโทรมาแล้ว ให้ตอบเรื่องนั้นก่อน"""
-        answer = written(script, step)
+    def by_script() -> Reply:
+        """ตอบตามบทสำรอง ถ้าเขาเพิ่งบอกว่ามีคนโทรมาแล้ว ให้ตอบเรื่องนั้นก่อน"""
+        answer = written(script, next_step(script, messages))
         said = any(script.earlier in message.text for message in messages)
         if call_index and not said and CALLED_BEFORE.search(messages[-1].text):
             answer.text = f"{script.earlier} {answer.text}"
         return answer
 
-    turn = sum(message.role == "player" for message in messages)
-    if generate is None:
-        return by_script(turn)
-    last = turn >= MAX_AI_MESSAGES
+    last = sum(message.role == "player" for message in messages) >= MAX_PLAYER_MESSAGES
     everything, messages = messages, heard_only(messages)
     can_send = len(prompt.sent(messages)) < prompt.MAX_SMS
 
@@ -266,7 +259,7 @@ def reply(
     if answer is None:
         if generate is not busy and not last and (noise := unclear(script.officer, everything)):
             return noise
-        return by_script(next_step(script, messages))
+        return by_script()
     act = answer.act if answer.act in possible(script, messages) else "none"
     notes = {note for note in answer.notes if 1 <= note <= len(script.clues)}
     if not prompt.knows_you(messages):  # ข้อนี้ยังไม่ได้บอก AI จดมาก็ไม่จริง
@@ -349,9 +342,9 @@ def is_caller(text: str, game: Game) -> bool:
 
 
 def dial(
-    game: Game, desk: Desk, messages: list[Message], generate: Generate | None = None, before: list[Message] = []
+    game: Game, desk: Desk, messages: list[Message], generate: Generate = busy, before: list[Message] = []
 ) -> Reply:
-    """คำพูดของคนรับสาย ถ้ายังไม่มีใครพูด เขาทักก่อน generate ว่างคือคุยตามบท before คือที่คุยกับเบอร์นี้ในสายก่อน ๆ"""
+    """คำพูดของคนรับสาย ถ้ายังไม่มีใครพูด เขาทักก่อน before คือที่คุยกับเบอร์นี้ในสายก่อน ๆ"""
     before = heard_only(before)[-REMEMBERED:]
     again = any(message.role == "player" for message in before)
     station = game.persona.station.name
@@ -384,9 +377,9 @@ def dial(
         return ""
 
     brief = prompt.desk(desk.kind, station, about, last, before if again else [])
-    if generate and (answer := improvise(brief, messages, generate, problem)):
+    if answer := improvise(brief, messages, generate, problem):
         return Reply(text=answer.say, source="ai", ended=last or answer.act == "hangup")
-    if generate and generate is not busy and not last and (noise := unclear("หญิง", everything)):
+    if generate is not busy and not last and (noise := unclear("หญิง", everything)):
         return noise
     if not about:
         text = NO_NAME if any(ASK_NAME in message.text for message in messages) else ASK_NAME

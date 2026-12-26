@@ -11,7 +11,7 @@ from app.games import OFFICERS, ORDERS, PERSONAS, SCRIPTS, find_game
 from app.limits import DAY, Limiter
 from app.models import CallRecord, Message
 from app.officer import (
-    ASK_NAME, MAX_AI_MESSAGES, NO_NAME, NOT_ASKED, NOISES, RANK, busy, dial, find_desk, heard_only, is_allowed, is_caller, mentions, reply,
+    ASK_NAME, MAX_PLAYER_MESSAGES, NO_NAME, NOT_ASKED, NOISES, RANK, busy, dial, find_desk, heard_only, is_allowed, is_caller, mentions, reply,
 )
 from app.prompt import build, hide_numbers, pull_number
 from app.summary import find_clues, find_slips, heard_by_scammer
@@ -75,9 +75,9 @@ def test_brief_holds_facts_not_ready_made_lines(character, script_id):
 
 def test_ai_says_what_it_likes_until_someone_hangs_up():
     game = game_of("fake_refund")
-    messages, answers = play(game, ["ค่ะ"] * MAX_AI_MESSAGES, lambda brief, seen: spoken("อืม"))
+    messages, answers = play(game, ["ค่ะ"] * MAX_PLAYER_MESSAGES, lambda brief, seen: spoken("อืม"))
     assert {(a.text, a.source, a.act) for a in answers} == {("อืม", "ai", "none")}
-    assert [a.ended for a in answers] == [False] * (MAX_AI_MESSAGES - 1) + [True]
+    assert [a.ended for a in answers] == [False] * (MAX_PLAYER_MESSAGES - 1) + [True]
     CallRecord(messages=messages, verdict="fake")  # สายที่ยาวที่สุดต้องส่งไปเฉลยได้
     assert reply(game, 0, talk(game, "ค่ะ"), lambda brief, seen: spoken("แค่นี้นะครับ", "hangup")).ended
 
@@ -169,10 +169,9 @@ def test_the_desk_answers_with_or_without_ai(name, which):
     game, desk = desk_of(name, which)
     assert game.persona.station.name in dial(game, desk, []).text
     named = f"มี{desk.officer}ไหม"
-    for generate in (None, busy):  # AI ล่มแล้วยังได้คำตอบสำคัญ
-        answers = ask(game, desk, [named, "ขอบคุณค่ะ"], generate)
-        assert [a.text for a in answers] == [desk.facts, desk.goodbye]
-        assert [a.ended for a in answers] == [False, True]
+    answers = ask(game, desk, [named, "ขอบคุณค่ะ"], busy)  # AI ล่มแล้วยังได้คำตอบสำคัญ
+    assert [a.text for a in answers] == [desk.facts, desk.goodbye]
+    assert [a.ended for a in answers] == [False, True]
     briefs = []
     answers = ask(game, desk, [named], lambda brief, seen: briefs.append(brief) or spoken("รอสักครู่นะคะ"))
     assert answers[0].source == "ai" and desk.facts in briefs[0] and "{" not in briefs[0]
@@ -212,9 +211,8 @@ def test_the_desk_never_says_a_name_it_was_not_told(name, which):
 
     assert ask(game, desk, ["เมื่อกี้มีคนโทรมาเรื่องคดีครับ"], slip)[0].text == "เขาชื่ออะไรคะ"
     assert not [n for n in names for brief in briefs if n in brief]  # AI ไม่รู้ชื่อตั้งแต่แรก
-    for generate in (None, busy):
-        answers = [a.text for a in ask(game, desk, ["มีคนโทรมาครับ", "จำชื่อไม่ได้", f"ชื่อ{desk.officer}"], generate)]
-        assert answers == [ASK_NAME, NO_NAME, desk.facts]
+    answers = [a.text for a in ask(game, desk, ["มีคนโทรมาครับ", "จำชื่อไม่ได้", f"ชื่อ{desk.officer}"], busy)]
+    assert answers == [ASK_NAME, NO_NAME, desk.facts]
 
 
 def test_the_desk_asks_who_called_whatever_the_question():
@@ -299,9 +297,8 @@ def test_the_desk_remembers_the_last_call():
     assert "ห้ามถามชื่อซ้ำ" in briefs[0]  # บอกชื่อไว้ตั้งแต่สายก่อน
     dial(game, desk, now, lambda brief, seen: briefs.append(brief) or spoken("ค่ะ"), before[:1])
     assert "เขาเคยโทรมา" not in briefs[1]  # สายก่อนวางไปโดยยังไม่ได้พูด
-    for generate in (None, busy):
-        answer = dial(game, desk, now, generate, before)
-        assert answer.text == f"ตามที่บอกไปก่อนหน้านี้นะคะ {desk.facts}" and not answer.ended
+    answer = dial(game, desk, now, busy, before)
+    assert answer.text == f"ตามที่บอกไปก่อนหน้านี้นะคะ {desk.facts}" and not answer.ended
 
 
 def test_the_accomplice_does_not_mention_what_the_caller_has_not():
@@ -401,7 +398,7 @@ def test_when_ai_is_down_the_whole_script_is_played(script_id):
     game = game_of(script_id)
     script = game.calls[0].script
     messages, answers = play(game, ["ค่ะ"] * 6, busy)
-    assert answers == play(game, ["ค่ะ"] * 6, None)[1]
+    assert all(a.text.startswith(line) for a, line in zip(answers, script.fallback, strict=True))
     assert find_clues(messages, script) == script.clues
 
 

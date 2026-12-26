@@ -1,7 +1,7 @@
 // วาดหน้าจอจากสถานะ และคุยกับเซิร์ฟเวอร์
 import {
-  afterCall, amountAsked, canDial, canPay, checks, clock, dialCount, dialMessages, dialedBefore, friendFirst, happened, hasChecked, initial, missed, openBeats, reduce, suggestions, today, turnsUsed,
-  MAX_LENGTH, MAX_TURNS,
+  afterCall, amountAsked, canDial, canPay, checks, clock, dialCount, dialMessages, dialedBefore, friendFirst, happened, hasChecked, initial, missed, openBeats, reduce, suggestions, today,
+  MAX_LENGTH,
 } from "./state.js";
 import { glitch } from "./glitch.js";
 
@@ -99,7 +99,6 @@ async function send() {
       game_id: game.game_id,
       call_index: callIndex,
       messages: state.records[callIndex].messages,
-      ai: state.ai,
     });
     if (state.game !== game) return;
     dispatch({ type: "replied", callIndex, reply });
@@ -112,10 +111,10 @@ async function send() {
 
 // ขอคำพูดจากคนรับสาย บทสนทนาว่างคือเพิ่งโทรติด
 async function askDesk() {
-  const { game, callIndex, dial: { number }, ai } = state;
+  const { game, callIndex, dial: { number } } = state;
   const count = dialCount(state);
   try {
-    const reply = await post("/api/dial", { game_id: game.game_id, call_index: callIndex, number, messages: dialMessages(state), before: dialedBefore(state), ai });
+    const reply = await post("/api/dial", { game_id: game.game_id, call_index: callIndex, number, messages: dialMessages(state), before: dialedBefore(state) });
     if (state.game !== game) return;
     dispatch({ type: "dialReplied", callIndex, count, reply });
     live.textContent = reply.text;
@@ -549,11 +548,10 @@ function chatLog(messages, pending, isNew, canFlag = false) {
 
 const mainCall = () => ({
   ...state, hint: "พิมพ์สิ่งที่จะพูด", onDraft: "draft", onSend: send, onEnd: () => dispatch({ type: "hangup" }),
-  left: state.ai ? null : MAX_TURNS - turnsUsed(state),
 });
 
 // ช่องพูด ใช้ทั้งสายหลักและสายที่โทรออก
-function speakBox({ draft, pending, error, hint, onDraft, onSend, onEnd, left = null } = mainCall()) {
+function speakBox({ draft, pending, error, hint, onDraft, onSend, onEnd } = mainCall()) {
   const input = el("input", {
     type: "text", id: "say", value: draft, maxLength: MAX_LENGTH, autocomplete: "off",
     placeholder: hint, label: hint, readOnly: pending,
@@ -563,7 +561,6 @@ function speakBox({ draft, pending, error, hint, onDraft, onSend, onEnd, left = 
     error ? el("p", { class: "error", role: "alert" }, error) : null,
     el("form", { on: ["submit", (event) => { event.preventDefault(); onSend(); }] },
       input, el("button", { class: "cut say", disabled: pending }, "พูด")),
-    left === null ? null : el("p", { class: "soft" }, `พูดได้อีก ${left} ครั้ง`),
     el("div", { class: "row" },
       button("เช็กมือถือ", () => open("home"), "cut"),
       button("วางสาย", onEnd, "red cut")));
@@ -755,11 +752,11 @@ function summaryPage() {
           el("blockquote", {}, el("span", {}, `"${quote}"`)),
           kind === "fake" ? el("p", { class: flagged ? "caught" : "missed" }, icon("flag"), flagged ? "คุณปักธงไว้" : "คุณยังไม่ได้ปักธง") : null,
           el("p", {}, why))))
-        : el("p", {}, state.ai ? "ไม่มีจุดสังเกตที่จดไว้ในสายนี้" : "คุณวางสายก่อนเจอจุดสังเกต การวางสายเร็วเป็นวิธีที่ปลอดภัย"),
+        : el("p", {}, "ไม่มีจุดสังเกตที่จดไว้ในสายนี้"),
         doubtedNote(doubted, kind),
         ...actions.map(([what, why, tone]) => note(tone, what, ...[why].flat()))))),
     slipsSection(slips),
-    state.ai ? aiSection(records) : null,
+    aiSection(records),
     el("section", {},
       el("h2", {}, "ในชีวิตจริง"),
       el("div", {},
@@ -839,37 +836,73 @@ async function get(path) {
   return response.json();
 }
 
-let useAi = null; // null = ยังไม่ได้ถาม ถามใหม่ทุกครั้งที่เริ่มจากหน้าหลัก
-
 function start({ currentTarget: trigger }) {
   waiting(trigger, trigger.querySelector("b") ?? trigger, async () => {
-    if (useAi === null) {
-      if ((await get("/api/options")).ai) return askPage();
-      useAi = false;
-    }
     choosePage(await get(`/api/characters?skip=${state?.game.phone.id ?? ""}`));
   });
 }
 
-// ข้อความจะออกไปถึง Google จึงต้องให้ผู้เล่นเลือกเองก่อน
-function askPage() {
-  const choice = (ai, title, about) => el("button", {
-    type: "button", class: "cut", on: ["click", (event) => { useAi = ai; start(event); }],
-  }, el("b", {}, title), el("span", {}, about));
-  showPage("ask", el("div", { class: "ask" },
-    el("h1", { tabIndex: -1 }, "คุยแบบไหนดี"),
-    el("div", { class: "choices" },
-      choice(true, "คุยกับ AI", "ตอบตามที่คุณพิมพ์ เฉพาะอายุ 18 ปีขึ้นไป และอยู่ในไทย"),
-      choice(false, "คุยตามบท", "คำตอบเขียนไว้แล้ว ไม่ส่งข้อความไปที่อื่น")),
-    el("p", {}, el("span", {},
-      "ถ้าคุยกับ AI สิ่งที่คุณพิมพ์จะถูกส่งให้ Google ซึ่งอาจมีคนอ่านและนำไปพัฒนาบริการ อย่าพิมพ์ข้อมูลจริงของคุณ"))));
+// กฎสี่ข้อ แต่ละข้อมีภาพในมือถือจำลองให้ดูว่าของจริงหน้าตาเป็นอย่างไร
+const said = (who, text, extra = "") => el("p", { class: `${who} ${extra}` }, text);
+const demoCall = (...lines) => [
+  el("div", { class: "bar" }, icon("back"), el("p", { class: "from" }, "0X-XXX-4471"), voice()),
+  el("div", { class: "log" }, ...lines),
+];
+const demoSay = (text) => el("div", { class: "speak" }, el("div", { class: "typing" }, el("span", {}, text), el("b", {}, "พูด")));
+const RULES = [
+  ["phone", "คุยกับเขา", "พิมพ์ตอบเหมือนคุยโทรศัพท์จริง", () => [
+    ...demoCall(said("officer", "สวัสดีครับ ผมโทรจากสถานีตำรวจ"), said("player", "โทรมาเรื่องอะไรคะ"), said("officer", "เรื่องเงินที่คุณโดนโกงไปครับ", "last")),
+    demoSay("คุณชื่ออะไรคะ")]],
+  ["flag", "ปักธงคำที่แปลก", "แตะประโยคที่ฟังแล้วไม่น่าไว้ใจ", () => [
+    ...demoCall(said("officer", "เราตามเงินคืนมาให้ได้แล้วครับ"), said("player", "จริงเหรอคะ"),
+      el("p", { class: "officer last bubble flagged" }, el("span", {}, "แต่ต้องโอนค่าดำเนินการมาก่อน"), icon("flag"))),
+    demoSay("ขอคิดดูก่อนนะคะ")]],
+  ["search", "เช็กก่อนเชื่อ", "โทรถามสถานี หรือคนใกล้ตัว", () => [
+    el("div", { class: "home" }, el("p", { class: "hold" }, icon("phone"), "สายเดิมยังรออยู่"),
+      el("div", { class: "apps" }, ...APPS.map(([name, label]) => el("span", {}, el("span", { class: `tile t-${name}` }, icon(name)), label))))]],
+  ["tick", "วางสาย แล้วตัดสิน", "เฉลยรออยู่หลังครบสามสาย", () => [
+    el("div", { class: "judge" }, el("p", {}, "คนที่โทรมาเป็นใคร"),
+      el("span", { class: "cut" }, "ตำรวจจริง"), el("span", { class: "cut" }, "ตำรวจปลอม"), el("span", { class: "cut unsure" }, "ยังไม่แน่ใจ ขอเช็กก่อน"))]],
+];
+const RULE_TIME = 3600;
+let agreed = false; // อ่านกฎและยอมรับแล้วในการเปิดเว็บครั้งนี้
+
+function rulesPage() {
+  const face = el("div", { class: "face" });
+  let timer;
+  const show = (index) => {
+    face.replaceChildren(...RULES[index][3]());
+    rules.forEach((rule, n) => rule.setAttribute("aria-pressed", String(n === index)));
+  };
+  const rules = RULES.map(([mark, title, about], index) =>
+    el("button", { type: "button", on: ["click", () => { clearTimeout(timer); show(index); }] },
+      icon(mark), el("b", {}, title), el("span", {}, about)));
+  // เล่นให้ดูรอบเดียวแล้วหยุด แตะข้อไหนก็หยุดที่ข้อนั้น
+  const play = (index) => {
+    if (!face.isConnected) return;
+    show(index);
+    if (index < RULES.length - 1) timer = setTimeout(play, RULE_TIME, index + 1);
+  };
+  showPage("rules", el("div", { class: "rules" },
+    el("header", {},
+      el("h1", { tabIndex: -1 }, "คืนนี้มีสามสาย"),
+      el("p", {}, el("span", {}, "มีทั้งตำรวจจริงและตำรวจปลอม แยกให้ออก"))),
+    el("div", { class: "demo", ariaHidden: "true", inert: true }, el("div", { class: "phone" },
+      el("div", { class: "status" }, el("span", {}, "18:42"), icon("bars"), icon("wifi"), icon("battery")), face)),
+    el("ul", {}, ...rules.map((rule) => el("li", {}, rule))),
+    el("footer", {},
+      el("p", {}, el("span", {}, "คนในสายคือ AI สิ่งที่คุณพิมพ์จะถูกส่งให้ Google ซึ่งอาจมีคนอ่านและนำไปพัฒนาบริการ ", el("b", {}, "อย่าพิมพ์ข้อมูลจริงของคุณ"), " ในเกมมีบัตรสมมติให้ใช้")),
+      el("button", { type: "button", class: "red ring", on: ["click", (event) => { agreed = true; start(event); }] },
+        icon("phone"), el("b", {}, "เข้าใจแล้ว"), el("span", {}, "ฉันอายุ 18 ปีขึ้นไป และอยู่ในไทย")))));
+  if (calm.matches) show(0);
+  else play(0);
   page.querySelector("h1").focus({ preventScroll: true });
 }
 
 function choosePage(cast) {
   const pick = (person) => ({ currentTarget: trigger }) =>
     waiting(trigger, trigger.querySelector(".about b"), async () => {
-      state = initial(await post("/api/game", { character: person.id }), useAi);
+      state = initial(await post("/api/game", { character: person.id }));
       layDesk();
       showStory();
     });
@@ -888,7 +921,6 @@ function choosePage(cast) {
 }
 
 function goHome() {
-  useAi = null;
   showIntro();
   document.querySelector(".intro .ring").focus({ preventScroll: true });
 }
@@ -901,8 +933,9 @@ function showIntro() {
       el("p", {}, el("span", {},
         "เขารู้ชื่อคุณ และรู้ว่าคุณเพิ่งแจ้งความ", el("br"),
         "คุยกับเขา เช็กมือถือ แล้วตัดสินว่าจริงหรือปลอม")),
-      el("button", { type: "button", class: "red ring", on: ["click", start] },
+      el("button", { type: "button", class: "red ring", on: ["click", (event) => (agreed ? start(event) : rulesPage())] },
         icon("phone"), el("b", {}, "เริ่มเกม"), el("span", {}, "สายเข้า เบอร์ที่ไม่รู้จัก")),
+      agreed ? button("ดูกฎของเกม", rulesPage, "plain") : null,
       el("small", {}, "ใช้ข้อมูลสมมติในเกม ห้ามใส่ข้อมูลจริงของคุณ"))));
 }
 

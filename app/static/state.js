@@ -1,6 +1,5 @@
 // สถานะของเกมทั้งหมด ไฟล์นี้ไม่แตะหน้าจอ จึงทดสอบได้โดยไม่ต้องเปิดเบราว์เซอร์
 
-export const MAX_TURNS = 6; // เฉพาะคุยตามบท
 export const MAX_LENGTH = 300;
 
 // สามสายในวันเดียวกัน ห่างกันพอให้ตัวละครกลับไปใช้ชีวิต
@@ -8,10 +7,9 @@ const TIMES = ["18:42", "19:26", "20:31"];
 export const clock = ({ callIndex }) => TIMES[callIndex] ?? TIMES.at(-1);
 export const today = (state) => `วันนี้ ${clock(state)}`;
 
-export function initial(game, ai = false) {
+export function initial(game) {
   return {
     game,
-    ai, // ผู้เล่นเลือกคุยกับ AI
     screen: "incoming",
     deciding: false, // กำลังเปิดหน้าถามว่าจริงหรือปลอม
     settling: false, // ตัดสินแล้ว กำลังเลือกว่าจะทำอะไรต่อ
@@ -36,11 +34,6 @@ export function initial(game, ai = false) {
     thing: null, // ของใกล้ตัวที่หยิบอยู่: "id" หรือ "book"
     summary: null,
   };
-}
-
-export function turnsUsed(state) {
-  const { messages } = state.records[state.callIndex];
-  return messages.filter((message) => message.role === "player").length;
 }
 
 // ตัดส่วนที่เขาบอกว่าไม่ต้องทำออกก่อน เช่น "ไม่ต้องโอนเงินมา" แล้วค่อยดูว่าเขาขออะไร

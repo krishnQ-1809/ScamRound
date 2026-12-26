@@ -68,7 +68,7 @@ class Station(BaseModel):
 class Pull(BaseModel):
     """ประโยคที่โจรใช้เล่นกับจุดอ่อนของตัวละครคนนี้ และคำเฉลย"""
 
-    line: str  # ใช้ตอนคุยตามบทเท่านั้น
+    line: str  # ใช้ในบทสำรองเท่านั้น
     why: str
     idea: str  # ให้ AI: รู้อะไรเกี่ยวกับเขา และใช้ได้ตอนไหน AI แต่งคำพูดเอง
 
@@ -164,7 +164,7 @@ class Script(BaseModel):
     caller: str
     officer: str  # ชื่อที่คนโทรใช้
     opener: str
-    earlier: str  # ตอบเมื่อผู้เล่นบอกว่ามีคนโทรมาก่อนแล้ว ใช้ตอนคุยตามบท
+    earlier: str  # ตอบเมื่อผู้เล่นบอกว่ามีคนโทรมาก่อนแล้ว ใช้ในบทสำรอง
     fallback: list[str]
     key_lines: dict[int, str]
     sms: dict[int, list[Sms]]

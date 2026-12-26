@@ -83,7 +83,7 @@ def test_unknown_game_is_404():
         [player("")],
         [player("   ")],
         [player("ก" * 301)],
-        [player("ก")] * 7,
+        [player("ก")] * 41,
         [player("ก"), {"role": "officer", "text": "ครับ"}],
     ],
 )
@@ -191,32 +191,25 @@ def test_page_and_security_header():
 HEARD = '{"heard": "ทักทาย", "say": "ได้ยินแล้ว", "sms": "", "act": "none", "notes": []}'
 
 
-def ask_ai(game: dict, ai: bool = True, **headers):
-    body = {"game_id": game["game_id"], "call_index": 0, "messages": [player("ใครคะ")], "ai": ai}
+def ask_ai(game: dict, **headers):
+    body = {"game_id": game["game_id"], "call_index": 0, "messages": [player("ใครคะ")]}
     return client.post("/api/chat", json=body, headers=headers)
 
 
-def test_ai_is_used_only_when_the_player_chose_it(monkeypatch):
+def test_every_answer_comes_from_ai(monkeypatch):
     asked = []
     monkeypatch.setattr(main, "generate", lambda brief, messages: asked.append(1) or HEARD)
-    assert ask_ai(start(), ai=False).json()["source"] == "script" and not asked
     assert ask_ai(start()).json()["source"] == "ai" and len(asked) == 1
     chat(start(), [player("ก" * 301)])
     assert len(asked) == 1
 
 
-def test_ai_calls_are_much_longer():
-    game = start()
-    for ai, limit in ((False, 6), (True, 40)):
-        for count, status in ((limit, 200), (limit + 1, 422)):
-            body = {"game_id": game["game_id"], "call_index": 0, "messages": [player("ก")] * count, "ai": ai}
-            assert client.post("/api/chat", json=body).status_code == status
+def test_a_call_can_be_long():
+    assert chat(start(), [player("ก")] * 40).status_code == 200
 
 
-def test_options_tell_whether_ai_is_available(monkeypatch):
-    assert client.get("/api/options").json() == {"ai": False}
-    monkeypatch.setattr(main, "generate", lambda brief, messages: "")
-    assert client.get("/api/options").json() == {"ai": True}
+def test_without_a_key_the_script_answers():
+    assert main.generate is None and ask_ai(start()).json()["source"] == "script"
 
 
 def test_too_many_requests_fall_back_to_the_script(monkeypatch):

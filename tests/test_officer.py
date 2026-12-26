@@ -37,7 +37,8 @@ def talk(count: int) -> list[Message]:
     for n in range(count):
         messages.append(Message(role="player", text=f"ข้อความ {n + 1}"))
         if n < count - 1:
-            messages.append(Message(role="officer", text="..."))
+            said = reply(GAME, 0, messages)
+            messages.append(Message(role="officer", text=said.text, act=said.act, wrote=said.wrote))
     return messages
 
 

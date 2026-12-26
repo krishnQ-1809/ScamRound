@@ -28,8 +28,6 @@ test("answers that came from the script are counted", () => {
   const s = run(talking(), ...say("ใครคะ"), replied({ source: "ai" }), ...say("จริงไหม"), replied({ source: "script" }));
   assert.equal(s.records[0].scripted, 1);
   assert.equal(s.records[0].messages.length, 5);
-  assert.equal(initial(game(), true).ai, true);
-  assert.equal(initial(game()).ai, false);
 });
 
 test("a second send while waiting does nothing", () => {
