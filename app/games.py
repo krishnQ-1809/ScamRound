@@ -56,6 +56,7 @@ def fill(item: dict, persona: Persona, caller: str, callback: str, officer: str)
         "station": persona.station.name,
         "hook": persona.hook,
         "pull": pull.line if pull else "",
+        "pull_idea": pull.idea if pull else "",
         "pull_why": pull.why if pull else "",
         "lost": f"{persona.lost:,}",
         "fee": f"{persona.fee:,}",

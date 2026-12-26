@@ -52,8 +52,9 @@ CODE, NUMBER = "[รหัส]", "[เบอร์]"  # AI ไม่รู้เ
 
 
 class Spoken(BaseModel):
-    """คำตอบของ AI หนึ่งครั้ง"""
+    """คำตอบของ AI หนึ่งครั้ง ลำดับช่องมีผล: ให้สรุปสิ่งที่ผู้เล่นเพิ่งพูดก่อนคิดคำตอบ"""
 
+    heard: str
     say: str
     sms: str
     act: Act
@@ -102,10 +103,11 @@ def sms_from(text: str, game: Game, script: Script, messages: list[Message]) -> 
 
 
 def remember(message: Message) -> Message:
-    """บทสนทนาแบบที่ส่งให้ AI ฝั่ง AI เป็น JSON แบบเดียวกับที่ให้ตอบ จะได้จำได้ว่าทำอะไรไปแล้ว"""
+    """บทสนทนาแบบที่ส่งให้ AI ฝั่ง AI เป็น JSON จะได้จำได้ว่าทำอะไรไปแล้ว"""
     text = prompt.hide_numbers(message.text)
     if message.role == "officer":
-        text = Spoken(say=text, sms=message.wrote, act=message.act, notes=message.notes).model_dump_json()
+        said = Spoken(heard="", say=text, sms=message.wrote, act=message.act, notes=message.notes)
+        text = said.model_dump_json(exclude={"heard"})
     elif message.held:
         text = f"(พักสายคุณไปครู่หนึ่งแล้วกลับมา) {text}"
     return message.model_copy(update={"text": text})

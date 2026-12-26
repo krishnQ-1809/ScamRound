@@ -27,7 +27,7 @@ def talk(game, *said: str) -> list[Message]:
 
 
 def spoken(say: str, act: str = "none", notes: list[int] = [], sms: str = "") -> str:
-    return json.dumps({"say": say, "sms": sms, "act": act, "notes": notes}, ensure_ascii=False)
+    return json.dumps({"heard": "เขารับสาย", "say": say, "sms": sms, "act": act, "notes": notes}, ensure_ascii=False)
 
 
 def play(game, said: list[str], generate):
@@ -54,6 +54,19 @@ def test_brief_is_filled_in_and_holds_no_secrets(character, script_id):
     assert "{" not in brief and "None" not in brief and "0X-" not in brief
     for secret in (card.national_id, card.bank_account, card.otp):
         assert secret not in brief
+
+
+@pytest.mark.parametrize("script_id", SCRIPTS)
+@pytest.mark.parametrize("character", PERSONAS)
+def test_brief_holds_facts_not_ready_made_lines(character, script_id):
+    """AI ลอกประโยคที่เขียนไว้มาพูดทั้งประโยคโดยไม่ดูจังหวะ ใบบทจึงต้องไม่มีให้ลอก"""
+    game = game_of(script_id, character)
+    brief = brief_of(game, "ค่ะ", "ค่ะ")
+    assert game.persona.hook not in brief
+    for pull in game.persona.pulls.values():
+        assert pull.line not in brief and "ใช้" in pull.idea
+    if script_id in game.persona.pulls:
+        assert game.persona.pulls[script_id].idea in brief
 
 
 def test_ai_says_what_it_likes_until_someone_hangs_up():
@@ -371,7 +384,7 @@ def test_gemini_request_and_answer():
     assert generate("ใบบท", messages) == "ครับผม"
     body = json.loads(seen[0].content)
     assert body["model"] == "some-model" and body["store"] is False and body["system_instruction"] == "ใบบท"
-    assert set(body["response_format"]["schema"]["required"]) == {"say", "sms", "act", "notes"}
+    assert set(body["response_format"]["schema"]["required"]) == {"heard", "say", "sms", "act", "notes"}
     assert [item["type"] for item in body["input"]] == ["user_input", "model_output", "user_input"]
     assert body["input"][-1]["content"][0]["text"] == "ใครคะ"
     assert seen[0].headers["x-goog-api-key"] == "key" and "key" not in str(seen[0].url)

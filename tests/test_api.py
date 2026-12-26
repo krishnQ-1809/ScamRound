@@ -185,7 +185,7 @@ def test_page_and_security_header():
     assert client.get("/healthz").json() == {"ok": True}
 
 
-HEARD = '{"say": "ได้ยินแล้ว", "sms": "", "act": "none", "notes": []}'
+HEARD = '{"heard": "ทักทาย", "say": "ได้ยินแล้ว", "sms": "", "act": "none", "notes": []}'
 
 
 def ask_ai(game: dict, ai: bool = True, **headers):
