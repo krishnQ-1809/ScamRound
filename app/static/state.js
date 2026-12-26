@@ -57,6 +57,11 @@ function addMessage(state, role, text, extra = {}) {
 }
 
 export const dialMessages = ({ records, callIndex }) => records[callIndex].dials.at(-1)?.messages ?? [];
+// ที่เคยคุยกับเบอร์นี้ในสายก่อน ๆ ส่งไปให้คนรับสายจำได้
+export function dialedBefore({ records, callIndex, dial }) {
+  return records.flatMap(({ dials }, index) => (index === callIndex ? dials.slice(0, -1) : dials))
+    .filter(({ number }) => number === dial.number).flatMap(({ messages }) => messages).slice(-40);
+}
 // นับสายโทรออก ใช้ทิ้งคำตอบที่มาช้าของสายที่วางไปแล้ว
 export const dialCount = ({ records, callIndex }) => records[callIndex].dials.length;
 const isLive = (state, { callIndex, count }) =>

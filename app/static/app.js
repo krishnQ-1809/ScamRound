@@ -1,5 +1,5 @@
 // วาดหน้าจอจากสถานะ และคุยกับเซิร์ฟเวอร์
-import { amountAsked, canDial, canPay, dialCount, dialMessages, initial, reduce, turnsUsed, MAX_LENGTH, MAX_TURNS } from "./state.js";
+import { amountAsked, canDial, canPay, dialCount, dialMessages, dialedBefore, initial, reduce, turnsUsed, MAX_LENGTH, MAX_TURNS } from "./state.js";
 import { glitch } from "./glitch.js";
 
 const page = document.getElementById("page");
@@ -107,7 +107,7 @@ async function askDesk() {
   const { game, callIndex, dial: { number }, ai } = state;
   const count = dialCount(state);
   try {
-    const reply = await post("/api/dial", { game_id: game.game_id, call_index: callIndex, number, messages: dialMessages(state), ai });
+    const reply = await post("/api/dial", { game_id: game.game_id, call_index: callIndex, number, messages: dialMessages(state), before: dialedBefore(state), ai });
     if (state.game !== game) return;
     dispatch({ type: "dialReplied", callIndex, count, reply });
     live.textContent = reply.text;
@@ -333,6 +333,7 @@ const VIEWS = {
   dial(cause) {
     const { number, failed, pending, ended } = state.dial;
     const { station } = state.game.phone;
+    const { caller } = state.game.calls[state.callIndex];
     const talking = state.phase === "talking";
     const messages = dialMessages(state);
     const back = () => dispatch({ type: "dialEnd" });
@@ -341,7 +342,8 @@ const VIEWS = {
     const closed = failed || ended;
     return [
       bar(number === station.phone ? station.name : number, { extra: closed || !messages.length ? null : voice() }),
-      talking ? el("p", { class: "waiting" }, `พักสาย ${state.game.calls[state.callIndex].caller} ไว้`) : null,
+      el("button", { type: "button", class: "waiting", on: ["click", () => open("past")] },
+        el("span", {}, talking ? `พักสาย ${caller} ไว้` : `สาย ${caller} จบแล้ว`), el("u", {}, "ดูที่คุยกัน")),
       log,
       closed
         ? el("div", { class: "speak" },
@@ -352,7 +354,15 @@ const VIEWS = {
         : speakBox({
           ...state.dial, hint: "พิมพ์สิ่งที่จะถาม", onDraft: "dialDraft", onSend: sayToDesk, onEnd: back,
         }),
-    ].filter(Boolean);
+    ];
+  },
+
+  past() { // เปิดดูที่คุยกับสายเดิม โดยสายที่โทรเช็กยังอยู่
+    if (!state.dial) return VIEWS.phone();
+    const back = () => open("dial");
+    const { messages } = state.records[state.callIndex];
+    return [bar(state.game.calls[state.callIndex].caller, { back: "dial" }), chatLog(messages, state.pending),
+      el("div", { class: "speak" }, el("p", {}, "สายที่โทรเช็กยังรออยู่"), button("กลับไปสายที่โทรเช็ก", back, "cut"))];
   },
 
   case() {
@@ -431,7 +441,7 @@ function renderNotice(cause) {
     notice.append(el("button", { type: "button", class: cause === "sms" ? "new" : "", on: ["click", () => read(sender)] },
       icon("messages"), el("span", {}, el("b", {}, sender), text)));
   }
-  if (["phone", "incoming", "dial"].includes(state.screen)) return;
+  if (["phone", "incoming", "dial", "past"].includes(state.screen)) return;
   const [text, action] = state.dial ? ["กำลังโทรออก แตะเพื่อกลับ", () => open("dial")] : {
     ringing: ["มีสายเข้า แตะเพื่อดู", () => open("incoming")],
     talking: ["กำลังคุยสาย แตะเพื่อกลับ", () => open("phone")],
@@ -477,11 +487,11 @@ function render(cause) {
   renderNotice(cause);
   renderHint();
   renderDesk();
-  if (cause === "sms" && ["phone", "dial"].includes(state.screen)) return; // กำลังพิมพ์อยู่ อย่าสร้างช่องพิมพ์ใหม่
+  if (cause === "sms" && ["phone", "dial", "past"].includes(state.screen)) return; // กำลังพิมพ์อยู่ อย่าสร้างช่องพิมพ์ใหม่
   screen.parentElement.dataset.app = state.screen === "incoming" ? "" : state.screen;
   const typing = Boolean(document.activeElement?.closest(".speak form"));
   screen.replaceChildren(...VIEWS[state.screen](cause));
-  showLatest();
+  if (state.screen !== "past") showLatest(); // ชื่อคนโทรอยู่ข้อความแรก
   if (state.deciding) return;
   // จอสัมผัส: ยังไม่เปิดแป้นพิมพ์เองตอนเริ่มคุย ให้อ่านคำพูดเขาก่อน แตะช่องเมื่อไรค่อยพิมพ์
   const quiet = matchMedia("(pointer: coarse)").matches && !typing;

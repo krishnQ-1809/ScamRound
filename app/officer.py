@@ -21,6 +21,7 @@ Generate = Callable[[str, list[Message]], str]
 MAX_PLAYER_MESSAGES = 6  # คุยตามบท
 MAX_AI_MESSAGES = 40  # คุยกับ AI ปกติจบเพราะมีคนวางสาย เลขนี้กันโควตาหมด
 MAX_DIAL_MESSAGES = 10  # คุยกับคนรับสายตอนโทรไปเช็ก
+REMEMBERED = 20  # คนรับสายจำข้อความจากสายก่อน ๆ ได้เท่านี้
 MAX_MESSAGE_LENGTH = 300
 MAX_SMS_LENGTH = 200
 MAX_AI_LENGTH = 300
@@ -48,6 +49,8 @@ SPELLED = re.compile(r"(?:หนึ่ง|สอง|สาม|สี่|ห้�
 
 # พูดว่าส่งข้อความให้ แต่อาจลืมเขียนข้อความ
 RANK = re.compile(r"^(?:ร้อย|พัน|สิบ|จ่าสิบ|ดาบ)ตำรวจ(?:ตรี|โท|เอก)?(?:หญิง)?")  # ผู้เล่นมักบอกแค่ชื่อ
+# คนรับสายพูดเหมือนเป็นคนที่โทรหาผู้เล่นเอง
+AS_CALLER = re.compile(r"ฉัน(?:เอง|คือคน|เป็นคน|เป็นผู้)?\s*(?:กำลัง|ได้|จะ|เพิ่ง|ก็)*\s*(?:ดูแล|รับผิดชอบ|โทรหา|โทรไปหา|ทำคดี)")
 CLAIMS_SMS = re.compile(r"(?<!ต้อง)(?<!อย่า)(?<!ไม่ได้)ส่ง\S{0,20}(?:SMS|เอสเอ็มเอส|ข้อความ|รหัส|รายละเอียด)|(?:SMS|เอสเอ็มเอส|ข้อความ|รหัส)\S{0,15}ส่งไป", re.IGNORECASE)
 PHONE = re.compile(r"0[\dxX](?:[- ]?[\dxX]){6,8}(?![\dxX])")  # เบอร์ที่ AI แต่งเอง เช่น 02-xxx-xxxx
 ALIKE = 0.85  # เหมือนกันเกินนี้ถือว่าพูดซ้ำ
@@ -272,38 +275,62 @@ class Desk:
     kind: Kind
     facts: str
     goodbye: str
+    officer: str  # คนที่ผู้เล่นน่าจะโทรมาถามถึง
 
 
 def find_desk(game: Game, call_index: int, number: str) -> Desk | None:
     """ใครรับสาย คืน None ถ้าไม่มีเบอร์นี้ในเกม"""
+    officer = game.calls[call_index].script.officer
     if number == game.persona.station.phone:
-        return Desk("real", game.calls[call_index].script.dial["official"], "ถ้ายังไม่แน่ใจ มาที่สถานีได้ตลอดเลยค่ะ สวัสดีค่ะ")
+        return Desk("real", game.calls[call_index].script.dial["official"], "ถ้ายังไม่แน่ใจ มาที่สถานีได้ตลอดเลยค่ะ สวัสดีค่ะ", officer)
     if number == game.callback:  # เบอร์นี้เป็นของโจรคนเดิม แม้จะโทรตอนสายอื่น
         for call in game.calls:
             if "callback" in call.script.dial:
-                return Desk("fake", call.script.dial["callback"], "ไม่ต้องกังวลนะคะ ทางเราดูแลให้อยู่ค่ะ สวัสดีค่ะ")
+                return Desk("fake", call.script.dial["callback"], "ไม่ต้องกังวลนะคะ ทางเราดูแลให้อยู่ค่ะ สวัสดีค่ะ", call.script.officer)
     return None
 
 
-def dial(game: Game, desk: Desk, messages: list[Message], generate: Generate | None = None) -> Reply:
-    """คำพูดของคนรับสาย ถ้ายังไม่มีใครพูด เขาทักก่อน generate ว่างคือคุยตามบท"""
+def is_caller(text: str, game: Game) -> bool:
+    """คนรับสายอ้างว่าตัวเองเป็นคนที่โทรหาผู้เล่น"""
+    names = "|".join(re.escape(RANK.sub("", call.script.officer)) for call in game.calls)
+    rank = RANK.pattern.lstrip("^")
+    return bool(
+        AS_CALLER.search(text)
+        or re.search(rf"ฉัน(?:เอง|คือ|ชื่อ|เป็น)?\s*(?:{rank})?\s*(?:{names})|(?:{names})\s*(?:พูดสาย|พูดอยู่|พูดค่ะ|รับสาย)", text)
+    )
+
+
+def dial(
+    game: Game, desk: Desk, messages: list[Message], generate: Generate | None = None, before: list[Message] = []
+) -> Reply:
+    """คำพูดของคนรับสาย ถ้ายังไม่มีใครพูด เขาทักก่อน generate ว่างคือคุยตามบท before คือที่คุยกับเบอร์นี้ในสายก่อน ๆ"""
+    before = heard_only(before)[-REMEMBERED:]
+    again = any(message.role == "player" for message in before)
     station = game.persona.station.name
     if not messages:
-        return Reply(text=f"สวัสดีค่ะ {station}ค่ะ ติดต่อเรื่องอะไรคะ", source="script", ended=False)
+        ask = "ที่โทรมาเมื่อกี้ใช่ไหมคะ มีอะไรให้ช่วยอีกไหมคะ" if again else "ติดต่อเรื่องอะไรคะ"
+        return Reply(text=f"สวัสดีค่ะ {station}ค่ะ {ask}", source="script", ended=False)
     last = sum(message.role == "player" for message in messages) >= MAX_DIAL_MESSAGES
     everything, messages = messages, heard_only(messages)
 
     def problem(answer: Spoken) -> str:
         if not is_allowed(answer.say, game, desk.kind, messages):
             return "มีคำหรือตัวเลขที่ห้ามใช้"
-        return REPEATED if repeats(answer.say, messages) else ""
+        if is_caller(answer.say, game):
+            return "พูดเหมือนคุณเป็นคนที่โทรหาเขา คุณเป็นแค่เวรรับสาย ให้พูดถึงคนนั้นว่าเขา"
+        return REPEATED if repeats(answer.say, before + messages) else ""
 
-    asked = " ".join(message.text for message in messages if message.role == "player")
-    named = any(RANK.sub("", call.script.officer) in asked for call in game.calls)
-    brief = prompt.desk(desk.kind, station, desk.facts, named, last)
+    asked, asked_before = (
+        " ".join(message.text for message in part if message.role == "player") for part in (messages, before)
+    )
+    named = RANK.sub("", desk.officer) in asked_before or any(
+        RANK.sub("", call.script.officer) in asked for call in game.calls
+    )
+    brief = prompt.desk(desk.kind, station, desk.facts, desk.officer, named, last, before if again else [])
     if generate and (answer := improvise(brief, messages, generate, problem)):
         return Reply(text=answer.say, source="ai", ended=last or answer.act == "hangup")
     if generate and generate is not busy and not last and (noise := unclear("หญิง", everything)):
         return noise
     told = any(desk.facts in message.text for message in messages)
-    return Reply(text=desk.goodbye if told else desk.facts, source="script", ended=told or last)
+    facts = f"ตามที่บอกไปเมื่อกี้นะคะ {desk.facts}" if any(desk.facts in message.text for message in before) else desk.facts
+    return Reply(text=desk.goodbye if told else facts, source="script", ended=told or last)

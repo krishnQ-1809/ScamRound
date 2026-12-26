@@ -37,6 +37,7 @@ class DialRequest(BaseModel):
     call_index: int
     number: str
     messages: Annotated[list[Message], Field(max_length=MAX_MESSAGES)] = []  # ว่างคือเพิ่งโทรติด
+    before: Annotated[list[Message], Field(max_length=MAX_MESSAGES)] = []  # ที่คุยกับเบอร์นี้ในสายก่อน ๆ
     ai: bool = False
 
 
@@ -141,10 +142,12 @@ def dial(request: DialRequest, http: Request) -> Reply:
     desk = officer.find_desk(game, request.call_index, request.number)
     if desk is None:
         raise HTTPException(404, "ไม่มีเบอร์นี้")
+    if any(m.role == "player" and len(m.text) > officer.MAX_MESSAGE_LENGTH for m in request.before):
+        raise HTTPException(422, "ข้อความยาวเกินไป")
     if not request.messages:
-        return officer.dial(game, desk, [])
+        return officer.dial(game, desk, [], before=request.before)
     check_messages(request.messages, officer.MAX_DIAL_MESSAGES)
-    return officer.dial(game, desk, request.messages, speaker(http, request.ai))
+    return officer.dial(game, desk, request.messages, speaker(http, request.ai), request.before)
 
 
 @app.post("/api/summary")

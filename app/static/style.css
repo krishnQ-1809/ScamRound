@@ -195,7 +195,7 @@ body[data-mode="choose"] .scene { display: none; }
 .t-search { --app: #f7f5f2; --on: #1f1f1f; }
 .t-card, [data-app="card"] { --app: #2b3587; }
 [data-app="messages"], [data-app="thread"], [data-app="search"] { --app: #fff; --on: #1f1f1f; }
-[data-app="phone"], [data-app="dial"] { --app: #182023; }
+[data-app="phone"], [data-app="dial"], [data-app="past"] { --app: #182023; }
 
 #notice { background: var(--app, #0c1214); }
 #notice button { position: relative; display: grid; grid-template-columns: 44px 1fr; align-items: center; gap: 0 12px; width: calc(100% - 16px); min-height: 56px; margin: 4px 8px 8px; padding: 8px 12px 8px 0; color: #fff; border: 0; text-align: left; line-height: 1.45; font-size: 15px; background: #223036; }
@@ -411,7 +411,8 @@ body[data-mode="choose"] .scene { display: none; }
 .officer.last { background: var(--white); color: #050809; }
 .officer.new { animation: wipe 0.4s steps(9); }
 .player { align-self: flex-end; background: #1f4c55; clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%); }
-.waiting { padding: 7px 16px; background: #33413f; font-size: 14px; }
+.waiting { display: flex; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px; align-items: center; padding: 7px 16px; background: #33413f; font-size: 14px; text-align: left; }
+.waiting:hover { background: #3d4d4a; }
 .speak { padding: 10px 14px 16px; display: grid; gap: 10px; background: #182023; }
 .speak form { display: flex; gap: 8px; }
 .speak input { flex: 1; min-width: 0; padding: 0 14px; border: 1px solid #66737a; border-radius: 0; background: #0c1214; font-size: 16px; }

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { canDial, canPay, dialMessages, initial, reduce } from "../app/static/state.js";
+import { canDial, canPay, dialMessages, dialedBefore, initial, reduce } from "../app/static/state.js";
 
 const game = (calls = 1) => ({
   game_id: "g",
@@ -240,4 +240,15 @@ test("words the caller could not hear go back into the box", () => {
     { ...answered, reply: { text: "ไม่ชัดค่ะ", ended: false, source: "noise" } });
   assert.equal(d.dial.draft, "มีชื่อนี้ไหม");
   assert.equal(d.records[0].scripted, 0);
+});
+
+test("a second check call carries what was said to that number, and the first call can be read meanwhile", () => {
+  let s = run(talking(), { type: "dial", number: "A" }, desk("สวัสดีค่ะ"), ...askDesk("มีชื่อนี้ไหม"), desk("มีค่ะ"));
+  assert.deepEqual(dialedBefore(s), []);
+  s = run(s, { type: "dialDraft", text: "ชื่ออะไรนะ" }, { type: "open", screen: "past" });
+  assert.equal(s.screen, "past");
+  s = run(s, { type: "open", screen: "dial" });
+  assert.equal(s.dial.draft, "ชื่ออะไรนะ");
+  s = run(s, { type: "dialEnd" }, { type: "dial", number: "B" }, { type: "dialEnd" }, { type: "dial", number: "A" });
+  assert.deepEqual(dialedBefore(s).map((m) => m.text), ["สวัสดีค่ะ", "มีชื่อนี้ไหม", "มีค่ะ"]);
 });

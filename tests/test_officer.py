@@ -71,7 +71,7 @@ def test_number_sent_by_the_scammer_always_vouches_for_the_scammer():
     game = game_starting_with("fake_callback")
     number = re.search(r"0X-XXX-\d{4}", game.calls[0].script.sms[1][0].text)[0]
     for call_index in range(CALLS):  # เบอร์ยังค้างอยู่ใน SMS ตอนสายถัดไป
-        assert "ตัวจริงแน่นอน" in find_desk(game, call_index, number).facts
+        assert "เจ้าหน้าที่ของที่นี่จริง" in find_desk(game, call_index, number).facts
     assert find_desk(game_starting_with("fake_refund"), 0, "0X-XXX-0000") is None
 
 

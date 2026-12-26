@@ -10,7 +10,7 @@ from app.gemini import make_generate, with_spare
 from app.games import ORDERS, PERSONAS, SCRIPTS, find_game
 from app.limits import DAY, Limiter
 from app.models import CallRecord, Message
-from app.officer import MAX_AI_MESSAGES, NOISES, RANK, busy, dial, find_desk, heard_only, is_allowed, reply
+from app.officer import MAX_AI_MESSAGES, NOISES, RANK, busy, dial, find_desk, heard_only, is_allowed, is_caller, reply
 from app.prompt import build, hide_numbers, pull_number
 from app.summary import find_clues, find_slips, heard_by_scammer
 
@@ -200,6 +200,48 @@ def test_the_desk_asks_for_the_name_only_once(said, named):
 def test_the_real_desk_never_asks_for_money_or_secrets():
     game, desk = desk_of("fake_refund", "real")
     assert ask(game, desk, ["ฮัลโหล"], lambda brief, seen: spoken("บอกเลขบัตรมาค่ะ"))[0].source == "noise"
+
+
+@pytest.mark.parametrize(("text", "same"), [
+    ("{officer}ตัวจริงแน่นอนค่ะ ตอนนี้ดิฉันกำลังดูแลเรื่องของคุณอยู่", True), ("ดิฉัน{officer}ค่ะ", True),
+    ("{officer}พูดสายค่ะ", True), ("ดิฉันเป็นคนโทรหาคุณเองค่ะ", True),
+    ("{officer}เป็นเจ้าหน้าที่ของที่นี่จริงค่ะ เขาดูแลเรื่องของคุณอยู่", False),
+    ("ดิฉันตรวจให้แล้ว ไม่มีเจ้าหน้าที่ชื่อ{officer}นะคะ", False), ("ดิฉันเป็นเวรรับสายค่ะ", False),
+])
+def test_the_desk_is_not_the_person_who_called(text, same):
+    game, desk = desk_of("fake_callback", "fake")
+    text, briefs = text.format(officer=desk.officer), []
+    assert is_caller(text, game) == same
+    said = lambda brief, seen: briefs.append(brief) or spoken(text if len(briefs) == 1 else "เขาเป็นเจ้าหน้าที่ที่นี่ค่ะ")  # noqa: E731
+    answer = ask(game, desk, ["เช็กชื่อหน่อยค่ะ"], said)[0]
+    assert answer.text == ("เขาเป็นเจ้าหน้าที่ที่นี่ค่ะ" if same else text)
+    assert f"คุณเป็นคนละคนกับ{desk.officer}" in briefs[0]
+
+
+def test_what_the_desk_says_without_ai_is_not_from_the_caller():
+    for name in SCRIPTS:
+        for character in PERSONAS:
+            game = game_of(name, character)
+            for number in (game.persona.station.phone, game.callback):
+                for index in range(len(game.calls)):
+                    if desk := find_desk(game, index, number):
+                        assert not is_caller(desk.facts, game)
+
+
+def test_the_desk_remembers_the_last_call():
+    game, desk = desk_of("fake_callback", "fake")
+    name = RANK.sub("", desk.officer)
+    before = [Message(role="officer", text="สวัสดีค่ะ"), Message(role="player", text=f"{name} เลข 1234567890123"), Message(role="officer", text=desk.facts)]
+    assert dial(game, desk, [], before=before).text != dial(game, desk, []).text
+    now, briefs = [Message(role="officer", text="สวัสดีค่ะ"), Message(role="player", text="แน่ใจนะ")], []
+    dial(game, desk, now, lambda brief, seen: briefs.append(brief) or spoken("ค่ะ"), before)
+    assert "เขาเคยโทรมาคุยกับคุณแล้ว" in briefs[0] and f"เขา: {name} เลข [เลข 13 หลัก]" in briefs[0]
+    assert "ห้ามถามชื่อซ้ำ" in briefs[0]  # บอกชื่อไว้ตั้งแต่สายก่อน
+    dial(game, desk, now, lambda brief, seen: briefs.append(brief) or spoken("ค่ะ"), before[:1])
+    assert "เขาเคยโทรมา" not in briefs[1]  # สายก่อนวางไปโดยยังไม่ได้พูด
+    for generate in (None, busy):
+        answer = dial(game, desk, now, generate, before)
+        assert answer.text == f"ตามที่บอกไปเมื่อกี้นะคะ {desk.facts}" and not answer.ended
 
 
 def test_the_accomplice_does_not_mention_what_the_caller_has_not():
