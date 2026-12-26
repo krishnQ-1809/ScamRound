@@ -6,6 +6,9 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field
 
 Kind = Literal["real", "fake"]
+Act = Literal["none", "sms", "transfer", "hangup"]  # สิ่งที่คนโทรทำพร้อมคำพูด
+
+MAX_MESSAGES = 81  # ประโยคเปิด 1 และคุยกันฝั่งละ 40
 
 
 @dataclass(frozen=True)
@@ -93,9 +96,10 @@ class Persona(BaseModel):
 
 
 class Clue(BaseModel):
-    """ประโยคที่บอกว่าปลายสายเป็นใคร reply คือคำตอบครั้งที่เท่าไร"""
+    """จุดที่บอกว่าปลายสายเป็นใคร reply คือคำตอบครั้งที่เท่าไรในบท sign คือสิ่งที่ให้ AI คอยจด"""
 
     reply: int
+    sign: str
     quote: str
     why: str
 
@@ -109,20 +113,24 @@ class Transfer(BaseModel):
 
 
 class Brief(BaseModel):
-    """ใบบทของ AI เฉพาะส่วนที่ต่างกันในแต่ละบทบาท"""
+    """ใบบทของ AI บอกว่าเป็นใครและอยากได้อะไร ที่เหลือให้คิดเอง"""
 
     goal: str
-    style: str
+    manner: str
+    steps: list[str]  # แนวทาง ไม่ใช่ลำดับตายตัว
+    samples: list[str]
     doubt: str  # ทำอย่างไรเมื่อโดนสงสัย
+    end: str  # วางสายเมื่อไร
     wants: list[Literal["national_id", "bank_account", "otp"]]  # ข้อมูลที่อยากได้
+    sms: str = ""  # ส่ง SMS ตอนพูดอะไร
 
 
 class Script(BaseModel):
     id: str
     kind: Kind
     brief: Brief
-    keep: list[int]  # ประโยคใน fallback ที่ต้องพูดแม้ใช้ AI เพราะหน้าเฉลยอ้างถึง
     caller: str
+    officer: str  # ชื่อที่คนโทรใช้
     opener: str
     fallback: list[str]
     key_lines: dict[int, str]
@@ -146,18 +154,23 @@ class Game(BaseModel):
 class Message(BaseModel):
     role: Literal["player", "officer"]
     text: Annotated[str, Field(max_length=1000)]
+    # เซิร์ฟเวอร์ไม่จำอะไร หน้าเว็บจึงส่งสองช่องนี้กลับมาพร้อมบทสนทนา
+    act: Act = "none"
+    notes: Annotated[list[int], Field(max_length=5)] = []  # ลำดับจุดสังเกตที่พูดในข้อความนี้ นับจาก 1
 
 
 class Reply(BaseModel):
     text: str
     source: Literal["ai", "script"]
+    act: Act = "none"
+    notes: list[int] = []
     sms: list[Sms]
     transfer: Transfer | None
     ended: bool
 
 
 class CallRecord(BaseModel):
-    messages: Annotated[list[Message], Field(max_length=14)]
+    messages: Annotated[list[Message], Field(max_length=MAX_MESSAGES)]
     verdict: Kind
 
 

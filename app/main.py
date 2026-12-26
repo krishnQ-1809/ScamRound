@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from app import games, gemini, officer, summary
 from app.limits import Limiter
-from app.models import CallRecord, Game, Message, Reply, Summary
+from app.models import MAX_MESSAGES, CallRecord, Game, Message, Reply, Summary
 
 app = FastAPI(title="ScamDrill", docs_url=None, redoc_url=None)
 generate = gemini.make_generate(
@@ -26,7 +26,7 @@ class GameRequest(BaseModel):
 class ChatRequest(BaseModel):
     game_id: str
     call_index: int
-    messages: Annotated[list[Message], Field(min_length=1, max_length=14)]
+    messages: Annotated[list[Message], Field(min_length=1, max_length=MAX_MESSAGES)]
     ai: bool = False  # ผู้เล่นต้องเลือกเอง
 
 
@@ -58,11 +58,11 @@ def check_call(game: Game, call_index: int) -> None:
         raise HTTPException(422, "ไม่มีสายนี้")
 
 
-def check_messages(messages: list[Message]) -> None:
+def check_messages(messages: list[Message], limit: int) -> None:
     texts = [message.text for message in messages if message.role == "player"]
     if messages[-1].role != "player":
         raise HTTPException(422, "ข้อความสุดท้ายต้องเป็นของผู้เล่น")
-    if len(texts) > officer.MAX_PLAYER_MESSAGES:
+    if len(texts) > limit:
         raise HTTPException(422, "ส่งข้อความครบแล้ว")
     if any(not text.strip() or len(text) > officer.MAX_MESSAGE_LENGTH for text in texts):
         raise HTTPException(422, "ข้อความว่างหรือยาวเกินไป")
@@ -118,9 +118,11 @@ def new_game(request: GameRequest) -> dict:
 def chat(request: ChatRequest, http: Request) -> Reply:
     game = found(games.find_game(request.game_id))
     check_call(game, request.call_index)
-    check_messages(request.messages)
-    use_ai = request.ai and generate and limiter.allow(address(http))
-    return officer.reply(game, request.call_index, request.messages, generate if use_ai else None)
+    check_messages(request.messages, officer.MAX_AI_MESSAGES if request.ai else officer.MAX_PLAYER_MESSAGES)
+    speak = None
+    if request.ai:
+        speak = generate if generate and limiter.allow(address(http)) else officer.busy
+    return officer.reply(game, request.call_index, request.messages, speak)
 
 
 @app.post("/api/dial")

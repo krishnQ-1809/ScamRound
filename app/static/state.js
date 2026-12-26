@@ -1,6 +1,6 @@
 // สถานะของเกมทั้งหมด ไฟล์นี้ไม่แตะหน้าจอ จึงทดสอบได้โดยไม่ต้องเปิดเบราว์เซอร์
 
-export const MAX_TURNS = 6;
+export const MAX_TURNS = 6; // เฉพาะคุยตามบท
 export const MAX_LENGTH = 300;
 
 export function initial(game, ai = false) {
@@ -100,11 +100,11 @@ export function reduce(state, action) {
 
     case "replied": {
       if (!state.pending || action.callIndex !== state.callIndex) return state;
-      const { text, source, sms, transfer, ended } = action.reply;
+      const { text, source, act, notes, sms, transfer, ended } = action.reply;
       return {
         ...state,
         records: updateRecord(state, ({ messages, scripted }) => ({
-          messages: [...messages, { role: "officer", text }],
+          messages: [...messages, { role: "officer", text, act, notes }],
           scripted: scripted + (source === "script" ? 1 : 0),
         })),
         pending: false,

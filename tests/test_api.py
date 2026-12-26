@@ -171,6 +171,9 @@ def test_page_and_security_header():
     assert client.get("/healthz").json() == {"ok": True}
 
 
+HEARD = '{"say": "ได้ยินแล้ว", "act": "none", "notes": []}'
+
+
 def ask_ai(game: dict, ai: bool = True, **headers):
     body = {"game_id": game["game_id"], "call_index": 0, "messages": [player("ใครคะ")], "ai": ai}
     return client.post("/api/chat", json=body, headers=headers)
@@ -178,11 +181,19 @@ def ask_ai(game: dict, ai: bool = True, **headers):
 
 def test_ai_is_used_only_when_the_player_chose_it(monkeypatch):
     asked = []
-    monkeypatch.setattr(main, "generate", lambda brief, messages: asked.append(1) or "ได้ยินแล้ว")
+    monkeypatch.setattr(main, "generate", lambda brief, messages: asked.append(1) or HEARD)
     assert ask_ai(start(), ai=False).json()["source"] == "script" and not asked
     assert ask_ai(start()).json()["source"] == "ai" and len(asked) == 1
     chat(start(), [player("ก" * 301)])
     assert len(asked) == 1
+
+
+def test_ai_calls_are_much_longer():
+    game = start()
+    for ai, limit in ((False, 6), (True, 40)):
+        for count, status in ((limit, 200), (limit + 1, 422)):
+            body = {"game_id": game["game_id"], "call_index": 0, "messages": [player("ก")] * count, "ai": ai}
+            assert client.post("/api/chat", json=body).status_code == status
 
 
 def test_options_tell_whether_ai_is_available(monkeypatch):
@@ -192,7 +203,7 @@ def test_options_tell_whether_ai_is_available(monkeypatch):
 
 
 def test_too_many_requests_fall_back_to_the_script(monkeypatch):
-    monkeypatch.setattr(main, "generate", lambda brief, messages: "ได้ยินแล้ว")
+    monkeypatch.setattr(main, "generate", lambda brief, messages: HEARD)
     monkeypatch.setattr(main, "limiter", Limiter(per_ip=1, window=600, per_day=200))
     sources = [ask_ai(start(), **{"x-forwarded-for": ip}).json()["source"] for ip in ("a", "fake, a", "b")]
     assert sources == ["ai", "script", "ai"]

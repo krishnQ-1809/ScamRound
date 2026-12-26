@@ -1,7 +1,7 @@
 """รวมผลทั้งเกมเป็นหน้าเฉลย"""
 
 from app.leak_checker import find_leaks, find_wrong_numbers
-from app.models import CallRecord, CallResult, Card, Game, Message, Slip, Summary
+from app.models import CallRecord, CallResult, Card, Clue, Game, Message, Script, Slip, Summary
 
 
 def find_slips(messages: list[Message], card: Card) -> list[Slip]:
@@ -17,16 +17,26 @@ def find_slips(messages: list[Message], card: Card) -> list[Slip]:
     return slips
 
 
+def find_clues(messages: list[Message], script: Script) -> list[Clue]:
+    """จุดสังเกตที่ผู้เล่นได้ยินจริง ถ้า AI เป็นคนพูด ใช้คำพูดของ AI แทนประโยคในบท"""
+    heard = [message for message in messages if message.role == "officer"]
+    clues = []
+    for number, clue in enumerate(script.clues, 1):
+        if any(clue.quote in message.text for message in heard):
+            clues.append(clue)
+        elif spoken := next((message.text for message in heard if number in message.notes), None):
+            clues.append(clue.model_copy(update={"quote": spoken}))
+    return clues
+
+
 def build(game: Game, records: list[CallRecord]) -> Summary:
     results = []
     for call, record in zip(game.calls, records, strict=True):
-        # ประโยคเปิดเป็นข้อความแรกของตำรวจ จึงไม่นับเป็นคำตอบ
-        replies_seen = sum(message.role == "officer" for message in record.messages) - 1
         results.append(
             CallResult(
                 kind=call.script.kind,
                 correct=record.verdict == call.script.kind,
-                clues=[clue for clue in call.script.clues if clue.reply <= replies_seen],
+                clues=find_clues(record.messages, call.script),
                 slips=find_slips(record.messages, game.persona.card),
             )
         )

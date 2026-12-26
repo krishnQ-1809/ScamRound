@@ -3,7 +3,7 @@
 import httpx
 
 from app.models import Message
-from app.officer import Generate
+from app.officer import Generate, Spoken
 
 URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
 MODEL = "gemini-3.5-flash-lite"
@@ -33,6 +33,7 @@ def make_generate(key: str | None, model: str = MODEL, client: httpx.Client | No
                 "model": model,
                 "system_instruction": brief,
                 "input": history,
+                "response_format": {"type": "text", "mime_type": "application/json", "schema": Spoken.model_json_schema()},
                 "store": False,  # ไม่ให้เก็บประวัติไว้ต่อรอบ
                 "generation_config": {"thinking_level": "minimal", "max_output_tokens": 600},
             },

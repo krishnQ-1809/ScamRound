@@ -380,7 +380,7 @@ function speakBox() {
     state.error ? el("p", { class: "error", role: "alert" }, state.error) : null,
     el("form", { on: ["submit", (event) => { event.preventDefault(); send(); }] },
       input, el("button", { class: "cut say", disabled: state.pending }, "พูด")),
-    el("p", { class: "soft" }, `พูดได้อีก ${MAX_TURNS - turnsUsed(state)} ครั้ง`),
+    state.ai ? null : el("p", { class: "soft" }, `พูดได้อีก ${MAX_TURNS - turnsUsed(state)} ครั้ง`),
     el("div", { class: "row" },
       button("เช็กมือถือ", () => open("home"), "cut"),
       button("วางสาย", () => dispatch({ type: "hangup" }), "red cut")));
@@ -495,7 +495,8 @@ function aiSection(records) {
     el("h2", {}, "คำตอบจาก AI"),
     el("p", {}, scripted
       ? `มี ${scripted} จาก ${replies} คำตอบที่มาจากบทที่เขียนไว้ เพราะ AI ไม่ว่างหรือตอบแบบที่ใช้ในเกมไม่ได้`
-      : "ทุกคำตอบมาจาก AI ส่วนประโยคที่ใช้เป็นจุดสังเกตเขียนไว้ล่วงหน้า"));
+      : "ทุกคำตอบมาจาก AI"),
+    el("p", {}, "จุดสังเกตในเฉลย AI จดเองว่าพูดไปตอนไหน อาจตกหรือจดผิดได้"));
 }
 
 function summaryPage() {
@@ -520,7 +521,7 @@ function summaryPage() {
       el("div", {}, clues.length
         ? el("ul", {}, ...clues.map(({ quote, why }) => el("li", {},
           el("blockquote", {}, el("span", {}, `"${quote}"`)), el("p", {}, why))))
-        : el("p", {}, "คุณวางสายก่อนเจอจุดสังเกต การวางสายเร็วเป็นวิธีที่ปลอดภัย"),
+        : el("p", {}, state.ai ? "ไม่มีจุดสังเกตที่จดไว้ในสายนี้" : "คุณวางสายก่อนเจอจุดสังเกต การวางสายเร็วเป็นวิธีที่ปลอดภัย"),
         ...actions.map(([what, why]) => el("p", { class: "did" }, el("b", {}, what), ` ${why}`))))),
     slipsSection(slips),
     state.ai ? aiSection(records) : null,

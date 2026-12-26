@@ -67,7 +67,7 @@ def fill(item: dict, persona: Persona, caller: str, callback: str, officer: str)
     text = json.dumps(item, ensure_ascii=False)
     for name, value in values.items():
         text = text.replace("{" + name + "}", value)
-    return Script(caller=caller, **json.loads(text))
+    return Script(caller=caller, officer=officer, **json.loads(text))
 
 
 def find_game(game_id: str) -> Game | None:
