@@ -578,7 +578,7 @@ function renderNotice(cause) {
     const { sender, text } = state.inbox.find((sms) => sms.fresh);
     notice.append(el("button", { type: "button", class: cause === "sms" ? "sms new" : "sms", on: ["click", () => read(sender)] },
       avatar(sender), el("span", {}, el("b", {}, sender), text),
-      el("em", {}, state.unread > 1 ? `อ่าน ${state.unread}` : "อ่าน")));
+      el("em", {}, String(state.unread), el("span", { class: "sr-only" }, " ข้อความใหม่"))));
     if (cause === "sms") buzz();
   }
   if (["phone", "incoming", "dial", "past", "ended"].includes(state.screen)) return;

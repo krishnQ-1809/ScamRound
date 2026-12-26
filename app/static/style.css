@@ -211,7 +211,7 @@ body[data-mode="between"] .scene { display: none; }
 #notice .sms .avatar { width: 44px; height: 44px; animation: buzz 5s 3s infinite; }
 #notice .sms > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 #notice .sms b { font-size: 17px; }
-#notice .sms em { padding: 6px 12px; background: #050809; color: #fff; font-style: normal; font-weight: 700; white-space: nowrap; }
+#notice .sms em { min-width: 32px; height: 32px; padding: 0 9px; border-radius: 16px; background: var(--red); color: #fff; font-style: normal; font-weight: 700; line-height: 32px; text-align: center; }
 #notice .sms.new { animation: drop 0.45s cubic-bezier(0.2, 1.5, 0.4, 1), nudge 5s 3s infinite; }
 #notice svg { position: relative; justify-self: center; width: 22px; height: 22px; }
 #notice .avatar { position: relative; justify-self: center; width: 34px; height: 34px; }
@@ -629,7 +629,7 @@ blockquote + .note { margin-top: 16px; }
   #notice button { min-height: 40px; margin: 0 8px 6px; padding-block: 4px; }
   #notice .sms > span { display: block; }
   #notice .sms .avatar { width: 32px; height: 32px; }
-  #notice .sms em { padding: 2px 10px; }
+  #notice .sms em { min-width: 26px; height: 26px; padding: 0 7px; line-height: 26px; }
   #notice button > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   #notice b { display: inline; margin-right: 8px; }
 }
