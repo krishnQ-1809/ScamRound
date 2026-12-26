@@ -62,6 +62,10 @@ GUESS = re.compile(r"(?:สาย|คน)(?:นั้น|ก่อน|แรก|
 PHONE = re.compile(r"0[\dxX](?:[- ]?[\dxX]){6,8}(?![\dxX])")  # เบอร์ที่ AI แต่งเอง เช่น 02-xxx-xxxx
 ALIKE = 0.85  # เหมือนกันเกินนี้ถือว่าพูดซ้ำ
 REPEATED = "ซ้ำกับที่พูดไปแล้ว ให้พูดเรื่องใหม่หรือพูดด้วยคำอื่น"
+NOT_ASKED = "ยังไม่ได้ถามว่าตำรวจที่โทรหาเขาชื่ออะไร"
+MINOR = (REPEATED, NOT_ASKED)  # แก้ไม่ได้ก็ยังดีกว่าไม่ได้คำตอบ
+ASKS_NAME = re.compile(r"ชื่อ|ท่านไหน|ท่านใด|คนไหน|ใคร")
+FOREIGN = re.compile(r"[^\W\d_A-Za-zก-๛]|\ufffd")  # AI หลุดอักษรภาษาอื่นปนมาในคำไทย
 NOISE = {
     "women": ["ขอโทษนะคะ สัญญาณไม่ค่อยดี เมื่อกี้พูดว่าอะไรนะคะ", "ยังได้ยินไม่ชัดเลยค่ะ ขออีกทีได้ไหมคะ"],
     "men": ["เมื่อกี้สัญญาณไม่ค่อยดี พูดอีกทีได้ไหมครับ", "ยังได้ยินไม่ชัดเลยครับ ขออีกที"],
@@ -86,7 +90,7 @@ def numbers_in(text: str) -> set[str]:
 
 def is_allowed(text: str, game: Game, kind: Kind, messages: list[Message] = []) -> bool:
     """คำตอบของ AI ใช้ได้ไหม"""
-    if not text or len(text) > MAX_AI_LENGTH or BROKEN.search(text) or SPELLED.search(text):
+    if not text or len(text) > MAX_AI_LENGTH or BROKEN.search(text) or SPELLED.search(text) or FOREIGN.search(text):
         return False
     if kind == "real" and SENSITIVE.search(HARMLESS.sub("", text)):
         return False
@@ -178,7 +182,7 @@ def improvise(brief: str, messages: list[Message], generate: Generate, problem: 
         if not (found := problem(answer)):
             return answer
         log.warning("ทิ้งคำตอบของ AI: %s", found)
-        if found == REPEATED:  # พูดซ้ำยังดีกว่าไม่ได้คำตอบ
+        if found in MINOR:
             alike = answer
         advice = f"\n\nคำตอบก่อนหน้านี้ใช้ไม่ได้เพราะ{found} ให้ตอบใหม่"
     return alike
@@ -371,7 +375,13 @@ def dial(
             return "มีคำหรือตัวเลขที่ห้ามใช้"
         if is_caller(answer.say, game):
             return "พูดเหมือนคุณเป็นคนที่โทรหาเขา คุณเป็นแค่เวรรับสาย ให้พูดถึงคนนั้นว่าเขา"
-        return REPEATED if repeats(answer.say, before + messages) else ""
+        if repeats(answer.say, before + messages):
+            return REPEATED
+        if not about and answer.act != "hangup" and not any(
+            ASKS_NAME.search(text) for text in [answer.say, *(m.text for m in messages if m.role == "officer")]
+        ):
+            return NOT_ASKED
+        return ""
 
     brief = prompt.desk(desk.kind, station, about, last, before if again else [])
     if generate and (answer := improvise(brief, messages, generate, problem)):

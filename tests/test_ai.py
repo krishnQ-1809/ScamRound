@@ -11,7 +11,7 @@ from app.games import OFFICERS, ORDERS, PERSONAS, SCRIPTS, find_game
 from app.limits import DAY, Limiter
 from app.models import CallRecord, Message
 from app.officer import (
-    ASK_NAME, MAX_AI_MESSAGES, NO_NAME, NOISES, RANK, busy, dial, find_desk, heard_only, is_allowed, is_caller, mentions, reply,
+    ASK_NAME, MAX_AI_MESSAGES, NO_NAME, NOT_ASKED, NOISES, RANK, busy, dial, find_desk, heard_only, is_allowed, is_caller, mentions, reply,
 )
 from app.prompt import build, hide_numbers, pull_number
 from app.summary import find_clues, find_slips, heard_by_scammer
@@ -215,6 +215,25 @@ def test_the_desk_never_says_a_name_it_was_not_told(name, which):
     for generate in (None, busy):
         answers = [a.text for a in ask(game, desk, ["มีคนโทรมาครับ", "จำชื่อไม่ได้", f"ชื่อ{desk.officer}"], generate)]
         assert answers == [ASK_NAME, NO_NAME, desk.facts]
+
+
+def test_the_desk_asks_who_called_whatever_the_question():
+    game, desk = desk_of("real_appointment", "real")
+    briefs = []
+    def lazy(brief, seen):  # noqa: E306
+        briefs.append(brief)
+        return spoken("ขอชื่อเจ้าหน้าที่คนนั้นหน่อยค่ะ" if NOT_ASKED in brief else "ติดต่อร้อยเวรเพื่อเลื่อนนัดได้เลยค่ะ")
+    assert ask(game, desk, ["เมื่อกี้ตำรวจโทรมานัด ผมไม่สะดวก"], lazy)[0].text == "ขอชื่อเจ้าหน้าที่คนนั้นหน่อยค่ะ"
+    stubborn = ask(game, desk, ["เปิดกี่โมงคะ"], lambda brief, seen: spoken("เปิดตลอดค่ะ"))[0]
+    assert (stubborn.source, stubborn.text) == ("ai", "เปิดตลอดค่ะ")  # ไม่ถามก็ยังดีกว่าเงียบ
+    assert "จดไว้และจะแจ้งเจ้าหน้าที่" in briefs[0]
+
+
+@pytest.mark.parametrize(("text", "fine"), [
+    ("แจ้งร้อยเวรเจ้า\u062d\u200dของคดี", False), ("ร้อยเวร负责ค่ะ", False), ("รหัส OTP ๑๒ ค่ะ ฯลฯ 9:00 น.", True),
+])
+def test_letters_from_other_languages_are_thrown_away(text, fine):
+    assert is_allowed(text, game_of("fake_refund"), "fake") == fine
 
 
 def test_the_desk_does_not_judge_before_it_knows_the_name():
