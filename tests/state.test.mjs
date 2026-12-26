@@ -283,6 +283,10 @@ test("advice after a call fits what happened", () => {
   assert.match(what({}, "fake", true), /ข้อมูลหลุดแล้ว/);
   assert.match(what({ next: ["report"] }, "fake", true), /แจ้งหลังข้อมูลหลุด/);
   assert.equal(what({ next: ["block"] }, "fake"), "คุณบล็อกเบอร์ไว้");
+  const tones = (extra, kind) => afterCall({ lost: 0, frozen: 0, next: [], ...extra }, kind, false).map(([, , tone]) => tone);
+  assert.deepEqual(tones({ next: ["block", "report", "station"] }, "fake"), ["good", "good", "good"]);
+  assert.deepEqual(tones({ lost: 300 }, "fake"), ["care", "bad"]);
+  assert.deepEqual(tones({ next: ["block"] }, "real"), ["bad", "care"]);
 });
 
 const beat = (id, when, after = "", say = id) => ({ id, when, after, say, reply: ["ตอบ"] });

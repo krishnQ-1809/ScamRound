@@ -53,7 +53,7 @@ function icon(name) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
   svg.setAttribute("aria-hidden", "true");
-  use.setAttribute("href", `icons.svg?v=4#${name}`);
+  use.setAttribute("href", `icons.svg?v=5#${name}`);
   svg.append(use);
   return svg;
 }
@@ -629,17 +629,21 @@ const SECRETS = {
   otp: ["รหัส OTP", "ใช้โอนเงินออกจากบัญชีคุณได้ ไม่ว่าใครขอก็ไม่ต้องบอก วางสายได้เลย"],
 };
 
+// กล่องบอกว่าทำดี ควรระวัง หรือพลาด แยกด้วยทั้งสีและไอคอน
+const MARKS = { good: "tick", care: "alert", bad: "cross" };
+const note = (tone, what, ...why) => el("div", { class: `note ${tone}` }, icon(MARKS[tone]), el("b", {}, what), ...why.map((text) => el("p", {}, text)));
+
 // สิ่งที่ผู้เล่นทำในสายนั้น นอกจากการพูด
 function actionsIn({ lost, dials, asked }, { station: { phone: station }, friends }) {
   const list = [];
   const dialed = dials.filter(({ messages }) => messages.length).map(({ number }) => number);
-  if (lost) list.push([`คุณโอนไป ${lost.toLocaleString("en-US")} บาท`, "ชื่อผู้รับเป็นคนธรรมดา ไม่ใช่หน่วยงาน"]);
-  if (dialed.includes(station)) list.push(["คุณหาเบอร์สถานีเองแล้วโทรถาม", "นี่คือวิธีเช็กที่ปลอดภัยที่สุด"]);
-  if (dialed.some((number) => number !== station)) list.push(["คุณโทรเบอร์ที่เขาส่งมา", "คนรับสายเป็นพวกเดียวกัน จึงยืนยันว่าจริงเสมอ"]);
+  if (lost) list.push([`คุณโอนไป ${lost.toLocaleString("en-US")} บาท`, "ชื่อผู้รับเป็นคนธรรมดา ไม่ใช่หน่วยงาน", "bad"]);
+  if (dialed.includes(station)) list.push(["คุณหาเบอร์สถานีเองแล้วโทรถาม", "นี่คือวิธีเช็กที่ปลอดภัยที่สุด", "good"]);
+  if (dialed.some((number) => number !== station)) list.push(["คุณโทรเบอร์ที่เขาส่งมา", "คนรับสายเป็นพวกเดียวกัน จึงยืนยันว่าจริงเสมอ", "bad"]);
   for (const name of asked) {
-    list.push([`คุณปรึกษา${name}`, friends[name].careful
-      ? "การเล่าให้คนอื่นฟังช่วยให้ใจเย็นลง และได้คนช่วยคิด"
-      : "เขาหวังดีแต่ไม่รู้จริง คนใกล้ตัวก็พลาดได้ เช็กกับเบอร์ทางการด้วยเสมอ"]);
+    list.push([`คุณปรึกษา${name}`, ...(friends[name].careful
+      ? ["การเล่าให้คนอื่นฟังช่วยให้ใจเย็นลง และได้คนช่วยคิด", "good"]
+      : ["เขาหวังดีแต่ไม่รู้จริง คนใกล้ตัวก็พลาดได้ เช็กกับเบอร์ทางการด้วยเสมอ", "care"])]);
   }
   return list;
 }
@@ -647,7 +651,7 @@ function actionsIn({ lost, dials, asked }, { station: { phone: station }, friend
 // ประโยคที่ปักธงไว้แต่ไม่ใช่จุดที่เกมเฉลย
 function doubtedNote(doubted, kind) {
   if (!doubted.length) return null;
-  return el("p", { class: "did" }, el("b", {}, "ประโยคอื่นที่คุณปักธง"), ` ${doubted.map((text) => `"${text}"`).join(" ")} `,
+  return note("care", "ประโยคอื่นที่คุณปักธง", ...doubted.map((text) => `"${text}"`),
     kind === "real" ? "ตำรวจจริงก็พูดแบบนี้ได้ สงสัยไว้ไม่ผิด แต่ให้ดูว่าเขาขออะไรจากคุณ" : "ไม่ใช่จุดหลักที่เกมเฉลย แต่ระวังไว้ก็ไม่เสียหาย");
 }
 
@@ -657,8 +661,8 @@ function slipsSection(slips) {
     slips.length
       ? el("ul", {}, ...slips.map(({ text, leaked, wrong, call }) => el("li", {},
         el("p", {}, `สายที่ ${call}`), el("blockquote", {}, el("span", {}, `"${text}"`)),
-        ...leaked.map((name) => el("p", {}, el("b", {}, SECRETS[name][0]), ` หลุดแล้ว ${SECRETS[name][1]}`)),
-        ...wrong.map((name) => el("p", {}, `มีเลขที่ยาวเท่า${SECRETS[name][0]} แต่ไม่ตรงกับของจริง ถ้าตั้งใจบอก ครั้งนี้เขาใช้ไม่ได้ แต่ถ้าพิมพ์ถูกคือหลุดแล้ว`)))))
+        ...leaked.map((name) => note("bad", `${SECRETS[name][0]}หลุดแล้ว`, SECRETS[name][1])),
+        ...wrong.map((name) => note("care", `มีเลขที่ยาวเท่า${SECRETS[name][0]} แต่ไม่ตรงกับของจริง`, "ถ้าตั้งใจบอก ครั้งนี้เขาใช้ไม่ได้ แต่ถ้าพิมพ์ถูกคือหลุดแล้ว")))))
       : el("p", {}, "ไม่พบเลขบัตรประชาชน เลขบัญชี หรือรหัส OTP ครบชุดในสิ่งที่คุณพิมพ์"));
 }
 
@@ -704,7 +708,7 @@ function summaryPage() {
           el("p", {}, why))))
         : el("p", {}, state.ai ? "ไม่มีจุดสังเกตที่จดไว้ในสายนี้" : "คุณวางสายก่อนเจอจุดสังเกต การวางสายเร็วเป็นวิธีที่ปลอดภัย"),
         doubtedNote(doubted, kind),
-        ...actions.map(([what, why]) => el("p", { class: "did" }, el("b", {}, what), ` ${why}`))))),
+        ...actions.map(([what, why, tone]) => note(tone, what, why))))),
     slipsSection(slips),
     state.ai ? aiSection(records) : null,
     el("section", {},
