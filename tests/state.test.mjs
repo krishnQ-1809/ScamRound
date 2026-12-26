@@ -405,18 +405,23 @@ test("messages keep the time of the call they came in", () => {
   assert.deepEqual(s.inbox.slice(0, 2).map(({ time }) => time), ["วันนี้ 19:26", "วันนี้ 18:42"]);
 });
 
-test("someone close asks who is on the line, only if the player never looked away from the first call", () => {
+test("someone close asks who is on the line, from the second call on, if the player has not looked away from it", () => {
   const known = withFriends(2);
   known.game.phone.friends.แม่.beats.unshift(beat("busy", "busy", "", ""));
-  const twice = [...hear("ครับ"), ...hear("ครับผม")];
-  assert.equal(friendFirst(run(known, ...hear("ครับ"))), null);
-  let s = run(known, ...twice);
+  const chat = [...hear("ครับ"), ...hear("ครับผม"), ...hear("ได้ครับ")];
+  assert.equal(friendFirst(run(known, ...chat)), null); // สายแรกไม่มีใครทัก
+  const second = run(known, ...nextCall);
+  const later = chat.map((action) => (action.type === "replied" ? { ...action, callIndex: 1 } : action));
+  assert.equal(friendFirst(run(second, ...later.slice(0, -hear("").length))), null);
+  let s = run(second, ...later);
   assert.deepEqual(friendFirst(s), { name: "แม่", id: "busy" });
-  assert.equal(friendFirst(run(known, { type: "open", screen: "bank" }, { type: "open", screen: "phone" }, ...twice)), null);
+  assert.equal(friendFirst(run(second, { type: "open", screen: "bank" }, { type: "open", screen: "phone" }, ...later)), null);
+  const told = run(known, ...hear("ครับ"), ask("call"), answered("ตำรวจเหรอ"), ...nextCall, ...later);
+  assert.equal(friendFirst(told), null); // แม่รู้เรื่องแล้วตั้งแต่สายแรก
   s = run(s, ask("busy"), answered("คุยกับใครอยู่"));
   assert.equal(friendFirst(s), null);
   assert.deepEqual(ids(s), ["call"]); // ตอบแม่ด้วยการเล่าว่ามีคนโทรมา
-  assert.deepEqual(s.records[0].asked, []); // แม่ทักมา ไม่ใช่เราไปปรึกษา
+  assert.deepEqual(s.records[1].asked, []); // แม่ทักมา ไม่ใช่เราไปปรึกษา
 });
 
 test("the summary tells what a call to the station would have revealed", () => {

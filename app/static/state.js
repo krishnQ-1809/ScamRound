@@ -60,8 +60,8 @@ export function happened({ game, records, callIndex, transfer, phase }) {
   const called = (match) => dials.some(({ number, messages: said }) => match(number) && said.some(({ role }) => role === "player") && said.at(-1).role === "officer");
   const station = game.phone.station?.phone;
   return {
-    // คุยเพลินในสายแรก ยังไม่เปิดดูอะไรเลย คนใกล้ตัวจะทักมาให้รู้ว่าเปิดมือถือระหว่างสายได้
-    busy: callIndex === 0 && phase === "talking" && messages.length >= 5 && !looked.length && !dials.length,
+    // คุยเพลินครบ 3 รอบ ยังไม่เปิดดูอะไรเลย คนใกล้ตัวจะทักมาให้รู้ว่าเปิดมือถือระหว่างสายได้ สายแรกปล่อยให้คุยไปก่อน
+    busy: callIndex > 0 && phase === "talking" && messages.length >= 7 && !looked.length && !dials.length,
     talked: messages.length >= 3, // เขาเปิดสาย เราพูด เขาตอบ
     accused: asked("accused"),
     money: Boolean(transfer) || asked("money"),
@@ -124,7 +124,9 @@ export function friendFirst(state) {
   if (state.phase === "summary") return null;
   const now = happened(state);
   for (const [name, { beats }] of Object.entries(state.game.phone.friends ?? {})) {
-    const beat = beats.find(({ id, say, when }) => !say && now[when] && !state.chats[name]?.some((done) => done.id === id));
+    const done = state.chats[name] ?? [];
+    const beat = beats.find(({ id, say, when }) => !say && now[when] && !done.some((past) => past.id === id)
+      && !(when === "busy" && done.length)); // เล่าให้ฟังไปแล้ว ไม่ต้องถามว่าคุยกับใคร
     if (beat && !state.typing[name]) return { name, id: beat.id };
   }
   return null;
