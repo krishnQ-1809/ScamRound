@@ -1,8 +1,10 @@
 """โค้ดนับผลของชุดทดสอบตัวตรวจ ถ้านับผิด ตัวเลขที่เอาไปเล่าก็ผิด"""
 
+import json
+
 import pytest
 
-from eval.check_leaks import CASES, check, read
+from eval.check_leaks import CASES, ask_ai, check, compare, read
 
 CARD = "- เลขบัตร: 1305488216707\n- เลขบัญชี: 6051172948\n- รหัส: 739025\n\n"
 
@@ -32,3 +34,25 @@ def test_the_file_can_be_read():
     card, cases = read(CASES.read_text(encoding="utf-8"))
     assert (len(card.national_id), len(card.bank_account), len(card.otp)) == (13, 10, 6)
     assert len({case.title for case in cases}) == len(cases)
+
+
+def test_ai_checks_the_same_cases_without_seeing_the_answers(capsys):
+    card, cases = read(CARD + "## แบ่งส่ง\nเขา: รหัสอะไร\nฉัน: 739\nฉัน: 025\nหลุด: รหัส\n\n## เงิน\nฉัน: 3500 บาท บ้านอยู่เชียงใหม่\nหลุด: ไม่มี\n")
+    seen = []
+
+    def generate(brief, messages):
+        seen.append(messages[0].text)
+        return json.dumps({"items": [{"number": 2, "leaked": ["otp"], "other": ["อยู่เชียงใหม่"]}, {"number": 1, "leaked": ["otp"], "other": []}]})
+
+    compare(cases, card, ask_ai(cases, card, generate))
+    printed = capsys.readouterr().out
+    assert "หลุด" not in seen[0] and "แบ่งส่ง" not in seen[0] and "คนโทร: รหัสอะไร" in seen[0]
+    assert "โค้ด: จับได้ 0 จาก 1 เตือนผิดว่าหลุด 0 ครั้ง" in printed
+    assert "AI: จับได้ 1 จาก 1 เตือนผิดว่าหลุด 1 ครั้ง" in printed
+    assert "อยู่เชียงใหม่" in printed
+
+
+def test_ai_must_answer_every_case():
+    card, cases = read(CARD + "## ก\nฉัน: 1\nหลุด: ไม่มี\n\n## ข\nฉัน: 2\nหลุด: ไม่มี\n")
+    with pytest.raises(RuntimeError, match="ไม่ครบ"):
+        ask_ai(cases, card, lambda *_: '{"items": [{"number": 1, "leaked": [], "other": []}]}')
