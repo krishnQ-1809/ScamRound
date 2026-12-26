@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { afterCall, canDial, canPay, checks, clock, dialMessages, dialedBefore, friendFirst, happened, hasChecked, initial, missed, openBeats, reduce } from "../app/static/state.js";
+import { afterCall, canDial, canPay, checks, clock, dialMessages, dialedBefore, friendFirst, happened, hasChecked, initial, missed, openBeats, reduce, suggestions } from "../app/static/state.js";
 
 const game = (calls = 1) => ({
   game_id: "g",
@@ -432,4 +432,21 @@ test("the summary tells what a call to the station would have revealed", () => {
   const dialed = run(known, { type: "dial", number: "S" }, { type: "dialReplied", callIndex: 0, count: 1, reply: { text: "สวัสดีค่ะ" } });
   assert.equal(checks(dialed.records[0], "S").station, false); // โทรติดแต่ยังไม่ได้ถาม
   assert.equal(about(run(dialed, { type: "dialDraft", text: "มีชื่อนี้ไหม" }, { type: "dialSend" })), null);
+});
+
+test("search suggestions follow what the caller said, without telling who he is", () => {
+  const known = withFriends(2);
+  known.game.phone.station.name = "สภ.เมือง";
+  known.game.calls.forEach((call) => Object.assign(call, { caller: "0X-XXX-1111", officer: "ดาบตำรวจสมาน" }));
+  const queries = (s) => suggestions(s).map(([, query]) => query);
+  assert.deepEqual(queries({ ...known, records: initial(known.game).records }), ["0X-XXX-1111", "ตำรวจโทรมา จริงไหม"]); // ยังไม่รับสาย ไม่รู้ชื่อ
+  assert.deepEqual(queries(known), ["0X-XXX-1111", "ดาบตำรวจสมาน", "ตำรวจโทรมา จริงไหม"]);
+  const asks = queries(run(known, ...hear("ขอเลขบัตรด้วยครับ")));
+  assert.deepEqual(asks, queries(run(known, ...hear("ไม่ต้องบอกเลขบัตรครับ"))));
+  assert.equal(asks.at(-1), "บอกเลขบัตรได้ไหม");
+  assert.deepEqual(queries(run(known, ...hear("เรื่องเงินคืน ขอเลขบัตร แล้วก็รหัส OTP"))).slice(2), ["บอก OTP ได้ไหม", "บอกเลขบัตรได้ไหม"]); // 2 เรื่องล่าสุด
+  let s = run(known, { type: "search", query: "0X-XXX-1111" });
+  assert.equal(queries(s)[0], ""); // กลับไปหน้าสถานีได้
+  assert.equal(run(s, { type: "open", screen: "search", fresh: true }).search, null);
+  assert.equal(run(s, ...nextCall).search, null);
 });

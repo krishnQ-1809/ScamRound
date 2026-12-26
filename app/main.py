@@ -126,7 +126,7 @@ def new_game(request: GameRequest) -> dict:
         "game_id": game.id,
         "phone": game.persona.model_dump(exclude={"hook", "fee", "call_name", "you", "pulls"}),
         "calls": [
-            {"caller": call.script.caller, "opener": call.script.opener} for call in game.calls
+            {"caller": call.script.caller, "opener": call.script.opener, "officer": call.script.officer} for call in game.calls
         ],
     }
 

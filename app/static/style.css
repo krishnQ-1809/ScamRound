@@ -342,6 +342,10 @@ body[data-mode="between"] .scene { display: none; }
   .topics { grid-template-columns: 1fr 1fr; padding: 8px 16px 10px; gap: 4px 8px; }
   .topics small { grid-column: 1 / -1; }
 }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 16px 14px; }
+.chips button { min-height: 40px; padding: 6px 14px; border: 1px solid #c9ced4; border-radius: 20px; background: #fff; color: #1f1f1f; font-size: 14px; line-height: 1.4; }
+.chips button:hover { background: #eff1f4; }
+.chips [aria-current] { border-color: #1a3fb0; background: #eaf0fd; color: #1a3fb0; }
 .query svg { width: 20px; height: 20px; color: #5f6368; }
 .result { padding: 16px 18px; border-top: 1px solid #e4e6e9; }
 .result .from { display: grid; grid-template-columns: 30px 1fr; gap: 0 10px; align-items: center; line-height: 1.35; }

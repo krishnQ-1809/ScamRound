@@ -1,6 +1,6 @@
 // วาดหน้าจอจากสถานะ และคุยกับเซิร์ฟเวอร์
 import {
-  afterCall, amountAsked, canDial, canPay, checks, clock, dialCount, dialMessages, dialedBefore, friendFirst, happened, hasChecked, initial, missed, openBeats, reduce, today, turnsUsed,
+  afterCall, amountAsked, canDial, canPay, checks, clock, dialCount, dialMessages, dialedBefore, friendFirst, happened, hasChecked, initial, missed, openBeats, reduce, suggestions, today, turnsUsed,
   MAX_LENGTH, MAX_TURNS,
 } from "./state.js";
 import { glitch } from "./glitch.js";
@@ -210,6 +210,7 @@ function flag(node, index) {
 }
 
 const open = (name) => dispatch({ type: "open", screen: name });
+const searchStation = () => dispatch({ type: "open", screen: "search", fresh: true });
 const read = (sender) => dispatch({ type: "read", sender });
 
 function bar(title, { extra = null, before = null, back = "home" } = {}) {
@@ -348,7 +349,7 @@ const VIEWS = {
       el("h2", {}, el("span", {}, pause)),
       el("h3", {}, "ทำอะไรก่อนดี"),
       el("ul", {},
-        way(tile("search"), "โทรถามสถานี", "หาเบอร์เองในแอปค้นหา", done.station, () => open("search")),
+        way(tile("search"), "โทรถามสถานี", "หาเบอร์เองในแอปค้นหา", done.station, searchStation),
         way(tile("case"), "ดูสถานะคดี", "ตอนนี้คดีถึงขั้นไหนแล้ว", done.case, () => open("case")),
         ...(happened(state).talked ? Object.entries(friends).map(([name, { hint }]) =>
           way(avatar(name), `เล่าให้${name}ฟัง`, hint, done.friends.includes(name), () => read(name))) : [])),
@@ -483,7 +484,12 @@ const VIEWS = {
       event.preventDefault();
       if (input.value.trim()) lookUp(input.value.trim());
     }] }, input, el("button", { label: "ค้นหา" }, icon("search")));
-    const page = (...children) => appPage(bar("ค้นหา"), box, ...children);
+    const chips = el("div", { class: "chips", label: "คำค้นที่แตะได้เลย" }, ...suggestions(state).map(([label, words]) => {
+      const chip = button(label, () => (words ? lookUp(words) : searchStation()));
+      if (words === query) chip.setAttribute("aria-current", "true");
+      return chip;
+    }));
+    const page = (...children) => appPage(bar("ค้นหา"), box, chips, ...children);
     if (!results) return page(el("p", { class: "nothing" }, "กำลังค้นหา..."));
     if (results === "failed") return page(el("p", { class: "nothing" }, "ค้นหาไม่ได้ ลองอีกครั้ง"));
     if (!results.length) return page(el("div", { class: "nothing" }, el("b", {}, `ไม่พบข้อมูลของ "${query}"`), el("p", { class: "dim" }, "ค้นไม่เจอไม่ได้แปลว่าปลอดภัย และไม่ได้แปลว่าเป็นมิจฉาชีพ")));
@@ -492,12 +498,11 @@ const VIEWS = {
         el("small", {}, from), el("h3", {}, title), el("p", { class: "dim" }, text))));
     }
     return page(
-      el("div", { class: "result" },
+      el("div", { class: "result station" },
         el("div", { class: "from" }, icon("lock"), el("span", {}, name), el("small", {}, site)),
         el("h3", {}, `${name} เว็บไซต์ทางการ`),
-        el("p", { class: "dim" }, `ติดต่อสถานี โทร ${phone} เปิดตลอด 24 ชั่วโมง`)),
-      el("div", { class: "result station" }, el("b", {}, name), el("p", { class: "dim" }, "สถานีตำรวจ"),
-        facts([["โทร", phone], ["เวลา", "เปิดตลอด 24 ชั่วโมง"], ["ที่อยู่", address]]), dialButton(phone)));
+        dialButton(phone), // อยู่ก่อนรายละเอียด จอเล็กจะได้เห็นโดยไม่ต้องเลื่อน
+        facts([["โทร", phone], ["เวลา", "เปิดตลอด 24 ชั่วโมง"], ["ที่อยู่", address]])));
   },
 
   card() {

@@ -56,6 +56,14 @@ def test_topics_have_an_answer(query, word):
     assert word in first.title + first.text
 
 
+def test_every_suggested_topic_has_an_answer():
+    code = (STATIC / "state.js").read_text(encoding="utf-8")
+    topics = re.findall(r'^  \[/.+/gi?, "(.+)"\],$', code, re.MULTILINE)
+    assert len(topics) == 4
+    titles = {find(game_of("fake_refund"), query)[0].title for query in [*topics, "ตำรวจโทรมา จริงไหม"]}
+    assert len(titles) == 5  # แต่ละปุ่มได้บทความของตัวเอง
+
+
 def test_station_and_nonsense():
     game = game_of("fake_refund")
     for query in (game.persona.station.name, game.persona.station.phone, "2222", "โรงพัก"):

@@ -72,6 +72,28 @@ export function happened({ game, records, callIndex, transfer, phase }) {
   };
 }
 
+// เรื่องที่เขาเอ่ยถึงในสาย ไม่ว่าจะขอหรือบอกว่าไม่ต้องให้ คำค้นที่ขึ้นจึงไม่ใบ้ว่าเขาเป็นใคร
+const TOPICS = [
+  [/OTP|รหัส(?!คดี|รับแจ้ง)/gi, "บอก OTP ได้ไหม"],
+  [/เลขบัตร|เลขบัญชี/g, "บอกเลขบัตรได้ไหม"],
+  [/ฟอกเงิน|พัวพัน|หมาย(จับ|เรียก)|ออกหมาย/g, "พัวพันฟอกเงิน"],
+  [/โอน(?!ไป)|ค่าดำเนินการ|เงินประกัน|เงินคืน/g, "ต้องโอนก่อนไหม"],
+];
+
+// คำค้นที่แตะได้เลย คืน [ป้าย, คำค้น] คำค้นว่างคือกลับไปหน้าสถานี
+export function suggestions({ game, records, callIndex, search }) {
+  const { caller, officer } = game.calls[callIndex];
+  const heard = records[callIndex].messages.filter(({ role }) => role === "officer").map(({ text }) => text).join(" ");
+  const topics = TOPICS.map(([words, query]) => [[...heard.matchAll(words)].at(-1)?.index ?? -1, query])
+    .filter(([at]) => at >= 0).sort(([a], [b]) => b - a).slice(0, 2).map(([, query]) => [query, query]); // 2 เรื่องล่าสุด
+  return [
+    ...(search ? [[game.phone.station.name, ""]] : []),
+    [`เบอร์ ${caller}`, caller],
+    ...(heard ? [[officer, officer]] : []),
+    ...(topics.length ? topics : [["ตำรวจโทรมา จริงไหม", "ตำรวจโทรมา จริงไหม"]]),
+  ];
+}
+
 // จังหวะที่ผู้เล่นพูดกับคนนี้ได้ตอนนี้ คุยเรื่องที่ค้างให้จบก่อน แล้วค่อยเล่าเรื่องใหม่
 export function openBeats(state, name) {
   const friend = state.game.phone.friends?.[name];
@@ -218,6 +240,7 @@ export function reduce(state, action) {
       return {
         ...state,
         screen: action.screen === "phone" && state.dial ? "dial" : action.screen,
+        search: action.fresh ? null : state.search, // กลับไปหน้าสถานี
         records: CALLING.includes(action.screen) ? state.records : look(state, action.screen),
       };
 
@@ -418,7 +441,7 @@ export function reduce(state, action) {
       const news = frozen
         ? withInbox([{ sender: "ธนาคารสมมติ", text: `รับแจ้งแล้ว อายัดเงินปลายทางไว้ได้ ${baht(frozen)} บาท รอตรวจสอบก่อนคืน`, time: today(state), fresh: true }, ...state.inbox])
         : {};
-      const closed = { ...state, ...news, records, settling: false, transfer: null };
+      const closed = { ...state, ...news, records, settling: false, transfer: null, search: null };
       return last
         ? { ...closed, phase: "summary" }
         : {
