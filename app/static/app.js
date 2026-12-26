@@ -903,7 +903,7 @@ function rulesPage() {
     el("footer", {},
       el("p", {}, el("span", {}, "คนในสายคือ AI สิ่งที่คุณพิมพ์จะถูกส่งให้ Google ซึ่งอาจมีคนอ่านและนำไปพัฒนาบริการ ", el("b", {}, "อย่าพิมพ์ข้อมูลจริงของคุณ"), " ในเกมมีบัตรสมมติให้ใช้")),
       el("button", { type: "button", class: "red ring", on: ["click", (event) => { agreed = true; start(event); }] },
-        icon("phone"), el("b", {}, "เข้าใจแล้ว"), el("span", {}, "ฉันอายุ 18 ปีขึ้นไป และอยู่ในไทย")))));
+        icon("phone"), el("b", {}, "เข้าใจแล้ว"), el("span", {}, "ฉันอายุ 18 ปีขึ้นไป")))));
   if (calm.matches) show(0);
   else play(0);
   page.querySelector("h1").focus({ preventScroll: true });
