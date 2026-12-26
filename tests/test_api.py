@@ -1,4 +1,5 @@
 import logging
+import os
 
 import pytest
 from fastapi.testclient import TestClient
@@ -186,6 +187,21 @@ def test_page_and_security_header():
     assert page.headers["content-security-policy"] == "default-src 'self'"
     assert client.get("/icons.svg").headers["cache-control"] == "no-cache"
     assert client.get("/healthz").json() == {"ok": True}
+
+
+def test_an_edited_file_is_sent_again_even_when_size_and_date_are_the_same(tmp_path):
+    sent, tag = [], ""
+    for number, text in enumerate(("ScamDrill", "ScamRound")):
+        (tmp_path / str(number)).mkdir()
+        page = tmp_path / str(number) / "index.html"
+        page.write_text(text, encoding="utf-8")
+        os.utime(page, (1_540_000_000, 1_540_000_000))  # Vercel ตั้งวันที่เดียวกันให้ทุกไฟล์
+        browser = TestClient(main.Pages(directory=page.parent, html=True))
+        first = browser.get("/", headers={"if-none-match": tag})
+        tag = first.headers["etag"]
+        sent.append((first.status_code, first.text))
+        assert browser.get("/", headers={"if-none-match": f"W/{tag}"}).status_code == 304
+    assert sent == [(200, "ScamDrill"), (200, "ScamRound")]
 
 
 HEARD = '{"heard": "ทักทาย", "say": "ได้ยินแล้ว", "sms": "", "act": "none", "notes": []}'

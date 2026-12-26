@@ -1,10 +1,13 @@
 """API ของเกม และเสิร์ฟหน้าเว็บ"""
 
 import os
+from functools import lru_cache
+from hashlib import sha256
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -158,4 +161,20 @@ def finish(request: SummaryRequest) -> Summary:
     return summary.build(game, request.records)
 
 
-app.mount("/", StaticFiles(directory=Path(__file__).parent / "static", html=True))
+@lru_cache
+def fingerprint(path: str, changed: int, size: int) -> str:
+    return f'"{sha256(Path(path).read_bytes()).hexdigest()[:32]}"'
+
+
+class Pages(StaticFiles):
+    """ดูว่าไฟล์เปลี่ยนไหมจากเนื้อไฟล์ ของเดิมดูขนาดกับวันที่ แต่บน Vercel ทุกไฟล์วันที่เดียวกัน แก้แล้วขนาดเท่าเดิมจะได้หน้าเก่า"""
+
+    def file_response(self, full_path, stat_result, scope, status_code=200):
+        etag = fingerprint(str(full_path), stat_result.st_mtime_ns, stat_result.st_size)
+        asked = dict(scope["headers"]).get(b"if-none-match", b"").decode("latin-1")
+        if etag in [tag.strip().removeprefix("W/") for tag in asked.split(",")]:
+            return Response(status_code=304, headers={"etag": etag})
+        return FileResponse(full_path, status_code=status_code, stat_result=stat_result, headers={"etag": etag})
+
+
+app.mount("/", Pages(directory=Path(__file__).parent / "static", html=True))
