@@ -53,6 +53,12 @@ def test_brief_is_filled_in_and_holds_no_secrets(character, script_id):
             assert secret not in brief
 
 
+def test_pull_is_not_given_away_before_its_turn():
+    game = game_of("fake_laundering")
+    line = game.persona.pulls["fake_laundering"].line
+    assert [line in brief_of(game, *["ค่ะ"] * turn) for turn in range(1, 5)] == [False, False, True, True]
+
+
 def test_each_role_gets_its_own_brief():
     briefs = {name: brief_of(game_of(name), "ค่ะ") for name in SCRIPTS}
     assert len(set(briefs.values())) == len(SCRIPTS)
@@ -96,6 +102,14 @@ def test_real_police_never_ask_for_secrets_or_money(text):
     real, fake = game_of("real_received"), game_of("fake_refund")
     assert not is_allowed(text, real, real.calls[0].script)
     assert is_allowed(text, fake, fake.calls[0].script)
+
+
+def test_ai_does_not_say_the_scripted_line_twice():
+    for name in SCRIPTS:
+        game = game_of(name)
+        script = game.calls[0].script
+        answer = reply(game, 0, talk(game, "ใครคะ"), lambda brief, messages: script.key_lines[1])
+        assert answer.source == "script" and answer.text.count(script.key_lines[1]) == 1
 
 
 def test_amounts_from_the_story_are_allowed():

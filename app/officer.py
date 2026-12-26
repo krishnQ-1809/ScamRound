@@ -3,6 +3,9 @@
 import logging
 import re
 from collections.abc import Callable
+from difflib import SequenceMatcher
+
+import httpx
 
 from app import prompt
 from app.leak_checker import normalize_digits
@@ -16,6 +19,7 @@ Generate = Callable[[str, list[Message]], str]
 MAX_PLAYER_MESSAGES = 6
 MAX_MESSAGE_LENGTH = 300
 MAX_AI_LENGTH = 300
+MAX_REPEAT = 15  # ตัวอักษรที่ซ้ำกันติดต่อกันได้ ก่อนถือว่าพูดประโยคเดิม
 
 # คำที่หลุดออกมาแล้วเกมเสีย ไม่ว่าฝ่ายไหนพูด
 BROKEN = re.compile(
@@ -39,6 +43,12 @@ def is_allowed(text: str, game: Game, script: Script) -> bool:
     return all(len(n) < 3 or n in known for n in (found.replace(",", "") for found in numbers))
 
 
+def repeats(text: str, line: str) -> bool:
+    """AI พูดประโยคที่โค้ดกำลังจะต่อท้ายไปแล้วหรือเปล่า"""
+    match = SequenceMatcher(None, text, line, autojunk=False).find_longest_match()
+    return match.size > MAX_REPEAT
+
+
 def improvise(
     game: Game, script: Script, messages: list[Message], turn: int, generate: Generate
 ) -> str | None:
@@ -48,12 +58,14 @@ def improvise(
     try:
         text = " ".join(generate(brief, hidden).split()).strip("\"“” ")
     except Exception as error:  # AI พังแบบไหน เกมก็ต้องเล่นต่อได้
-        log.warning("AI ใช้ไม่ได้: %s", type(error).__name__)
+        status = error.response.status_code if isinstance(error, httpx.HTTPStatusError) else ""
+        log.warning("AI ใช้ไม่ได้: %s %s", type(error).__name__, status)
         return None
-    if not is_allowed(text, game, script):
+    line = prompt.scripted(script, turn)
+    if not is_allowed(text, game, script) or repeats(text, line):
         log.warning("ทิ้งคำตอบของ AI ในบท %s ครั้งที่ %d", script.id, turn)
         return None
-    return " ".join(filter(None, [text, prompt.scripted(script, turn)]))
+    return " ".join(filter(None, [text, line]))
 
 
 def reply(

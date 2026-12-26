@@ -54,8 +54,9 @@ def status(game: Game, script: Script, messages: list[Message], turn: int, last:
         lines.append("ยังไม่ถึงเวลาพูดเรื่องให้เขาจ่ายเงิน")
     if line := scripted(script, turn):
         lines.append(
-            "ตอบแค่ 1 ประโยคสั้น ไม่เกิน 15 คำ แล้วหยุด "
-            f'เพราะคุณจะพูดประโยคนี้ต่อทันที โดยไม่ต้องพิมพ์ซ้ำ: "{line}"'
+            "พิมพ์แค่ประโยคตอบรับสิ่งที่เขาเพิ่งพูด 1 ประโยค ไม่เกิน 12 คำ แล้วหยุด\n"
+            f"ระบบจะเปิดเสียงคุณพูดท่อนนี้ต่อให้เอง ห้ามพิมพ์ท่อนนี้หรือเล่าเนื้อหาของมันก่อน: <{line}>\n"
+            'เช่น เขาพูดว่า "มีอะไรคะ" ให้พิมพ์แค่ว่ามีเรื่องจะแจ้ง ขอเวลาสักครู่'
         )
     elif turn == last:
         lines.append("ตอบ 1-2 ประโยคสั้น แล้วบอกลาจบสาย")
@@ -77,8 +78,10 @@ def build(game: Game, script: Script, messages: list[Message], turn: int, last: 
         f"คุณโทรหา{person.call_name} อายุ {person.age} อาชีพ{person.job} เรียกเขาว่า{person.you}",
         f"เรื่องที่เขาแจ้งความ: {person.case.title}",
     ]
-    if script.id in person.pulls:
-        target.append(f"เรื่องที่ใช้โน้มน้าวเขาได้: {person.pulls[script.id].line}")
+    if pull := person.pulls.get(script.id):
+        said = next(clue.reply for clue in script.clues if clue.quote == pull.line)
+        if turn > said:  # บอกก่อนถึงรอบ AI จะรีบพูดแล้วซ้ำกับท่อนที่เขียนไว้
+            target.append(f"เรื่องที่คุณใช้โน้มน้าวเขาไปแล้ว: {pull.line}")
     layers = [
         RULES,
         "บทบาท\n" + "\n".join(role),
