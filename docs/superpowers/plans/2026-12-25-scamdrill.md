@@ -122,6 +122,8 @@ def test_leaks(raw, expected): assert find_leaks(raw, CARD) == expected
 
 ### Task 2: เนื้อหาและการจัดเกม
 
+> **ทำแล้ว 2026-12-26 โดยเปลี่ยนตามที่เจ้าของเสนอ:** 10 ตัวละคร, 5 บท (เพิ่ม `fake_callback`), ประโยคเฉพาะตัวละครใน `pulls`, เกมมี 54 ลำดับต่อตัวละคร และสลับชื่อกับเบอร์คนโทรตามรหัสเกม เทสต์อยู่ใน `tests/test_officer.py` ยังไม่ได้ทำ: การโอนเงินและการโทรเช็ก ให้ใช้รายละเอียดด้านล่างเฉพาะสองเรื่องนี้
+
 **Files:** Create `app/content/*.json`, `app/games.py`; Modify `app/models.py`; Test `tests/test_games.py`
 
 **Interfaces — Produces (pydantic ใน `models.py` ยกเว้น `Card`):**

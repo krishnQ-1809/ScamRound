@@ -62,6 +62,13 @@ class Station(BaseModel):
     address: str
 
 
+class Pull(BaseModel):
+    """ประโยคที่โจรใช้เล่นกับจุดอ่อนของตัวละครคนนี้ และคำเฉลย"""
+
+    line: str
+    why: str
+
+
 class Persona(BaseModel):
     id: str
     nick: str
@@ -72,6 +79,8 @@ class Persona(BaseModel):
     lost: int  # โดนโกงไปกี่บาท
     fee: int  # ค่าดำเนินการที่ตัวปลอมขอ
     hook: str  # ข่าวดีที่ตัวปลอมใช้เปิดเรื่อง
+    you: str  # คนโทรใช้แทนคำว่า "คุณ"
+    pulls: dict[str, Pull]  # รหัสบทของโจร -> ประโยคเฉพาะตัว
     card: Card
     profile: Profile
     story: list[str]

@@ -414,24 +414,24 @@ function slipsSection(slips) {
   return el("section", {},
     el("h2", {}, "ข้อมูลที่คุณบอกเขา"),
     slips.length
-      ? el("ul", {}, ...slips.map(({ text, leaked, wrong }) => el("li", {},
-        el("blockquote", {}, el("span", {}, `"${text}"`)),
+      ? el("ul", {}, ...slips.map(({ text, leaked, wrong, call }) => el("li", {},
+        el("p", {}, `สายที่ ${call}`), el("blockquote", {}, el("span", {}, `"${text}"`)),
         ...leaked.map((name) => el("p", {}, el("b", {}, SECRETS[name][0]), ` หลุดแล้ว ${SECRETS[name][1]}`)),
         ...wrong.map((name) => el("p", {}, `มีเลขที่ยาวเท่า${SECRETS[name][0]} แต่ไม่ตรงกับของจริง ถ้าตั้งใจบอก ครั้งนี้เขาใช้ไม่ได้ แต่ถ้าพิมพ์ถูกคือหลุดแล้ว`)))))
       : el("p", {}, "ไม่พบเลขบัตรประชาชน เลขบัญชี หรือรหัส OTP ครบชุดในสิ่งที่คุณพิมพ์"));
 }
 
 function summaryPage() {
-  const { summary, error, game } = state;
+  const { summary, error } = state;
   if (!summary) {
     return el("div", { class: "summary" }, el("header", {},
       el("h1", {}, error ?? "กำลังเปิดเฉลย..."),
       error ? button("ลองใหม่", loadSummary, "cut") : null));
   }
   const answers = summary.calls.map(({ kind, correct, clues }, index) => ({
-    title: `${game.calls[index].caller} คือตำรวจ${kind === "fake" ? "ปลอม" : "จริง"}`, correct, clues,
+    title: `สายที่ ${index + 1} คือตำรวจ${kind === "fake" ? "ปลอม" : "จริง"}`, correct, clues,
   }));
-  const slips = summary.calls.flatMap((call) => call.slips);
+  const slips = summary.calls.flatMap((call, index) => call.slips.map((slip) => ({ ...slip, call: index + 1 })));
   const leaked = Object.keys(SECRETS).filter((name) => slips.some((slip) => slip.leaked.includes(name)));
   const details = el("div", { class: "answers" },
     el("button", { type: "button", class: "cut to-intro", on: ["click", goHome] }, icon("home"), "กลับหน้าหลัก"),
@@ -500,7 +500,7 @@ async function waiting(trigger, label, work) {
 
 function start({ currentTarget: trigger }) {
   waiting(trigger, trigger.querySelector("b") ?? trigger, async () => {
-    const response = await fetch(`/api/characters?skip=${state?.game.game_id ?? ""}`, { signal: AbortSignal.timeout(20000) });
+    const response = await fetch(`/api/characters?skip=${state?.game.phone.id ?? ""}`, { signal: AbortSignal.timeout(20000) });
     if (!response.ok) throw new Error(`characters ${response.status}`);
     choosePage(await response.json());
   });

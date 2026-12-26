@@ -1,15 +1,34 @@
 import re
+from functools import cache
 from pathlib import Path
 
 import pytest
 
-from app.games import ALL_GAMES
+from app.games import CALLS, OFFICERS, ORDERS, PERSONAS, SCRIPTS, find_game
 from app.models import Message
 from app.officer import reply
 
 STATIC = Path(__file__).parent.parent / "app/static"
 FACES = (STATIC / "faces.svg").read_text(encoding="utf-8")
-GAME = next(iter(ALL_GAMES.values()))
+
+
+@cache
+def scripts_of(character: str) -> dict:
+    """บทครบทั้ง 5 แบบของตัวละคร เลือกเกมมาเท่าที่จำเป็น"""
+    found = {}
+    for number in ORDERS:
+        for call in find_game(f"{character}-{number}").calls:
+            found.setdefault(call.script.id, call.script)
+        if len(found) == len(SCRIPTS):
+            return found
+
+
+def game_starting_with(script_id: str):
+    number = next(n for n, order in ORDERS.items() if order[0] == script_id)
+    return find_game(f"manee-{number}")
+
+
+GAME = game_starting_with("fake_refund")
 SCRIPT = GAME.calls[0].script
 
 
@@ -44,34 +63,74 @@ def test_otp_sms_uses_card_number():
     assert not any("{" in text for text in texts)
 
 
-@pytest.mark.parametrize("game", ALL_GAMES.values(), ids=ALL_GAMES)
-def test_script_is_complete(game):
-    script = game.calls[0].script
-    assert len(script.fallback) == 6
+@pytest.mark.parametrize("script_id", SCRIPTS)
+@pytest.mark.parametrize("character", PERSONAS)
+def test_script_is_complete(character, script_id):
+    person, script = PERSONAS[character], scripts_of(character)[script_id]
+    assert len(script.fallback) == 6 and set(script.key_lines) == {1, 3}
+    assert not re.search(r"\{\w*\}", script.model_dump_json(exclude={"sms"}) + str(script.sms.values()))
+    assert person.call_name in script.opener and person.station.name in script.opener
+    said = [f"{line} {script.key_lines.get(n, '')}" for n, line in enumerate(script.fallback, 1)]
     for clue in script.clues:
-        assert clue.quote in script.key_lines[clue.reply]
-    assert "{" not in "".join([script.opener, *script.fallback, *script.key_lines.values()])
-    assert game.persona.call_name in script.opener
-    assert f"{game.persona.lost:,}" in script.key_lines[1]
+        assert clue.quote and clue.why and clue.quote in said[clue.reply - 1]
+    if script.kind == "fake":
+        assert any(clue.quote == person.pulls[script_id].line for clue in script.clues)
+        assert "โอนมาก่อน" in said[2] or "โอนเงิน" in said[2] or "วางเงิน" in said[2]
+    else:  # ตัวจริงต้องไม่ขอข้อมูลหรือเงิน ไม่งั้นเฉลยจะผิด
+        for word in ("OTP", "รหัส", "เลขบัตร", "เลขบัญชี", "โอน"):
+            assert word not in " ".join(said)
 
 
-@pytest.mark.parametrize("game", ALL_GAMES.values(), ids=ALL_GAMES)
-def test_card_id_has_wrong_check_digit(game):
-    nid = game.persona.card.national_id
+@pytest.mark.parametrize("number", ORDERS)
+def test_every_game_mixes_real_and_fake_calls(number):
+    game = find_game(f"manee-{number}")
+    scripts = [call.script for call in game.calls]
+    assert len(scripts) == CALLS and len({script.id for script in scripts}) == CALLS
+    assert {script.kind for script in scripts} == {"real", "fake"}
+    assert len({script.caller for script in scripts}) == CALLS
+    assert game.persona.station.phone not in {script.caller for script in scripts}
+    openers = " ".join(script.opener for script in scripts)
+    assert sum(openers.count(name) for pool in OFFICERS.values() for name in pool) == CALLS
+    assert find_game(game.id) == game  # รหัสเดิมได้เกมเดิม
+
+
+def test_names_and_numbers_do_not_give_away_the_caller():
+    seen = {name: {"officers": set(), "callers": set()} for name in SCRIPTS}
+    for number in ORDERS:
+        for call in find_game(f"manee-{number}").calls:
+            seen[call.script.id]["callers"].add(call.script.caller)
+            seen[call.script.id]["officers"].add(call.script.opener)
+    assert all(len(s["callers"]) > 10 and len(s["officers"]) > 2 for s in seen.values())
+
+
+def test_callback_number_is_not_the_station():
+    game = game_starting_with("fake_callback")
+    [sms] = game.calls[0].script.sms[1]
+    assert sms.sender == game.persona.station.name
+    assert "0X-XXX-" in sms.text and game.persona.station.phone not in sms.text
+
+
+@pytest.mark.parametrize("game_id", ["", "manee", "manee-", "manee-999", "nope-0", "manee-๑", "-0"])
+def test_bad_game_id_finds_nothing(game_id):
+    assert find_game(game_id) is None
+
+
+@pytest.mark.parametrize("person", PERSONAS.values(), ids=PERSONAS)
+def test_card_id_has_wrong_check_digit(person):
+    nid = person.card.national_id
     check = (11 - sum(int(d) * (13 - i) for i, d in enumerate(nid[:12])) % 11) % 10
     assert len(nid) == 13 and nid.isdigit() and check != int(nid[12])
 
 
-@pytest.mark.parametrize("game", ALL_GAMES.values(), ids=ALL_GAMES)
-def test_character_details_agree(game):
-    person = game.persona
+@pytest.mark.parametrize("person", PERSONAS.values(), ids=PERSONAS)
+def test_character_details_agree(person):
     amount = f"{person.lost:,}"
     assert len(person.card.bank_account) == 10 and len(person.card.otp) == 6
     assert person.transactions[0].amount == -person.lost
     assert amount in person.case.title and amount in "".join(person.story)
     assert any(f"{person.balance:,}.00" in sms.text for sms in person.inbox)
     assert person.fee <= person.balance  # มีเงินพอให้โดนหลอกซ้ำ
-    otp_sms = game.calls[0].script.sms[2][0].text
+    otp_sms = scripts_of(person.id)["fake_refund"].sms[2][0].text
     assert f"โอนเงินออก {person.balance:,} บาท" in otp_sms  # รหัสนี้กวาดหมดบัญชี
     left = person.balance
     for item in person.transactions:
@@ -80,10 +139,13 @@ def test_character_details_agree(game):
     assert f'id="{person.id}"' in FACES
     assert (STATIC / "places" / f"{person.id}.webp").is_file()
     assert not re.search(r"0\d[\d-]{7,}", person.model_dump_json(exclude={"card"}))
+    district = person.station.name.removeprefix("สภ.")
+    for text in (person.profile.address, person.station.address, person.case.steps[2].label):
+        assert district in text
 
 
 def test_there_are_ten_characters():
-    cards = [game.persona.card for game in ALL_GAMES.values()]
+    cards = [person.card for person in PERSONAS.values()]
     assert len(cards) == 10
     for field in ("name", "national_id", "bank_account", "otp"):
         assert len({getattr(card, field) for card in cards}) == 10

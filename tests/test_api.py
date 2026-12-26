@@ -22,10 +22,19 @@ def player(text: str) -> dict:
     return {"role": "player", "text": text}
 
 
+HANG_UP = [{"role": "officer", "text": "สวัสดี"}]
+
+
+def finish(game: dict, first: list[dict]):
+    """จบเกมโดยคุยแค่สายแรก สายที่เหลือวางเลย และทายว่าปลอมทุกสาย"""
+    records = [{"messages": messages, "verdict": "fake"} for messages in (first, HANG_UP, HANG_UP)]
+    return client.post("/api/summary", json={"game_id": game["game_id"], "records": records})
+
+
 def test_game_does_not_reveal_answers():
     for character in PERSONAS:
         raw = client.post("/api/game", json={"character": character}).text
-        for secret in ("kind", "clues", "brief", "real_", "fake_", "fallback", "hook", "fee"):
+        for secret in ("kind", "clues", "brief", "real_", "fake_", "fallback", "hook", "fee", "pulls", "voice"):
             assert f'"{secret}' not in raw
 
 
@@ -88,22 +97,18 @@ def test_play_to_summary(caplog):
         messages.append({"role": "officer", "text": answer["text"]})
     assert answer["ended"] is True
 
-    record = {"messages": messages, "verdict": "fake"}
-    body = {"game_id": game["game_id"], "records": [record]}
-    result = client.post("/api/summary", json=body).json()
-    assert result["correct"] == 1
-    assert result["calls"][0]["kind"] == "fake"
-    assert len(result["calls"][0]["clues"]) == 2
+    result = finish(game, messages).json()
+    kinds = [call["kind"] for call in result["calls"]]
+    assert set(kinds) == {"real", "fake"}
+    assert result["correct"] == kinds.count("fake")
+    assert len(result["calls"][0]["clues"]) >= 2
     assert result["calls"][0]["slips"] == []
     assert "คำลับ" not in caplog.text
 
 
 def test_early_hangup_sees_no_clue():
     game = start()
-    record = {"messages": [{"role": "officer", "text": "สวัสดี"}], "verdict": "real"}
-    body = {"game_id": game["game_id"], "records": [record]}
-    result = client.post("/api/summary", json=body).json()
-    assert result["correct"] == 0
+    result = finish(game, HANG_UP).json()
     assert result["calls"][0]["clues"] == []
 
 
@@ -117,8 +122,7 @@ def test_summary_reports_leaks_from_player_only():
         player(f"รหัส {otp} บัตร {card['national_id']}"),
         player(wrong_otp),
     ]
-    body = {"game_id": game["game_id"], "records": [{"messages": messages, "verdict": "fake"}]}
-    slips = client.post("/api/summary", json=body).json()["calls"][0]["slips"]
+    slips = finish(game, messages).json()["calls"][0]["slips"]
     assert slips == [
         {"text": messages[2]["text"], "leaked": ["national_id", "otp"], "wrong": []},
         {"text": wrong_otp, "leaked": [], "wrong": ["otp"]},

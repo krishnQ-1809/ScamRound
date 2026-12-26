@@ -1,46 +1,95 @@
-"""โหลดตัวละครและบทจาก JSON แล้วจัดเป็นเกม ตัวละครละหนึ่งเกม"""
+"""โหลดตัวละครและบทจาก JSON แล้วจัดเป็นเกม เกมละ 3 สาย มีทั้งตำรวจจริงและตำรวจปลอม"""
 
 import json
 import random
+from itertools import permutations
 from pathlib import Path
 
 from app.models import Call, Game, Persona, Script
 
 CONTENT = Path(__file__).parent / "content"
 CHOICES = 3
+CALLS = 3
+
+# ชื่อกับเบอร์สลับทุกเกม ไม่งั้นเล่นหลายรอบแล้วจะจำได้ว่าใครปลอม
+OFFICERS = {
+    "men": [
+        "ร้อยตำรวจโทวิทย์",
+        "ร้อยตำรวจตรีธนา",
+        "ดาบตำรวจสมาน",
+        "พันตำรวจตรีเดชา",
+        "จ่าสิบตำรวจอนันต์",
+    ],
+    "women": [
+        "ร้อยตำรวจโทหญิงนภา",
+        "ร้อยตำรวจเอกหญิงอรดา",
+        "สิบตำรวจเอกหญิงพิมพ์",
+        "พันตำรวจตรีหญิงวารี",
+    ],
+}
 
 
 def _load(name: str) -> list[dict]:
     return json.loads((CONTENT / name).read_text(encoding="utf-8"))
 
 
-def fill(item: dict, persona: Persona) -> Script:
-    """แทน {ช่องว่าง} ในบทด้วยข้อมูลของตัวละคร"""
+PERSONAS = {item["id"]: Persona(**item) for item in _load("personas.json")}
+SCRIPTS = {item["id"]: item for item in _load("scripts.json")}
+
+# ลำดับ 3 สายทุกแบบที่มีครบทั้งสองฝ่าย เลขลำดับใช้เป็นส่วนท้ายของรหัสเกม
+ORDERS = {
+    str(number): order
+    for number, order in enumerate(
+        order
+        for order in permutations(SCRIPTS, CALLS)
+        if len({SCRIPTS[name]["kind"] for name in order}) == 2
+    )
+}
+
+
+def fill(item: dict, persona: Persona, caller: str, callback: str, officer: str) -> Script:
+    """แทน {ช่องว่าง} ในบทด้วยข้อมูลของตัวละครและคนโทร"""
+    pull = persona.pulls.get(item["id"])
     values = {
         "call_name": persona.call_name,
+        "you": persona.you,
         "station": persona.station.name,
         "hook": persona.hook,
+        "pull": pull.line if pull else "",
+        "pull_why": pull.why if pull else "",
         "lost": f"{persona.lost:,}",
         "fee": f"{persona.fee:,}",
         "balance": f"{persona.balance:,}",
         "otp": persona.card.otp,
+        "officer": officer,
+        "callback": callback,
     }
     text = json.dumps(item, ensure_ascii=False)
     for name, value in values.items():
         text = text.replace("{" + name + "}", value)
-    return Script(**json.loads(text))
+    return Script(caller=caller, **json.loads(text))
 
 
-PERSONAS = {item["id"]: Persona(**item) for item in _load("personas.json")}
-SCRIPTS = {item["id"]: item for item in _load("scripts.json")}
+def find_game(game_id: str) -> Game | None:
+    """สร้างเกมจากรหัส รหัสเดิมได้เกมเดิมเสมอ เซิร์ฟเวอร์จึงไม่ต้องจำเกมไว้"""
+    character, _, number = game_id.rpartition("-")
+    if character not in PERSONAS or number not in ORDERS:
+        return None
+    persona = PERSONAS[character]
+    pick = random.Random(game_id)
+    names = {voice: pick.sample(pool, len(pool)) for voice, pool in OFFICERS.items()}
+    # เริ่มที่ 3000 เพราะเบอร์สถานีจริงลงท้าย 2222
+    *callers, callback = (f"0X-XXX-{n}" for n in pick.sample(range(3000, 10000), CALLS + 1))
+    calls = []
+    for name, caller in zip(ORDERS[number], callers, strict=True):
+        item = SCRIPTS[name]
+        officer = names[item["voice"]].pop()
+        calls.append(Call(script=fill(item, persona, caller, callback, officer)))
+    return Game(id=game_id, persona=persona, calls=calls)
 
-# ตอนนี้ทุกคนมีสายเดียว
-ALL_GAMES = {
-    persona.id: Game(
-        id=persona.id, persona=persona, calls=[Call(script=fill(SCRIPTS["fake_refund"], persona))]
-    )
-    for persona in PERSONAS.values()
-}
+
+def random_game(character: str) -> Game | None:
+    return find_game(f"{character}-{random.choice(list(ORDERS))}")
 
 
 def random_cast(skip: str = "") -> list[Persona]:
