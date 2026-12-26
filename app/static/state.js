@@ -10,7 +10,8 @@ export function initial(game, ai = false) {
     screen: "incoming",
     deciding: false, // กำลังเปิดหน้าถามว่าจริงหรือปลอม
     settling: false, // ตัดสินแล้ว กำลังเลือกว่าจะทำอะไรต่อ
-    asked: {}, // เรื่องที่ปรึกษาคนใกล้ตัวไปแล้ว ชื่อ -> รายการเรื่อง
+    chats: {}, // ที่คุยกับคนใกล้ตัวไปแล้ว ชื่อ -> [{ id, call }]
+    typing: {}, // ใครกำลังพิมพ์ตอบ
     search: null, // { query, results } results ว่างคือกำลังค้น
     phase: "ringing", // ringing → talking → ended → (สายถัดไป หรือ summary)
     callIndex: 0,
@@ -36,16 +37,67 @@ export function turnsUsed(state) {
   return messages.filter((message) => message.role === "player").length;
 }
 
-// เรื่องที่ทักไปปรึกษาคนใกล้ตัวได้
-export const TOPICS = {
-  call: "มีคนบอกว่าเป็นตำรวจโทรมา จริงไหม",
-  money: "เขาให้โอนเงินไปก่อน ทำไงดี",
-  secret: "เขาขอเลขบัญชีกับรหัส ให้ได้ไหม",
+// ตัดส่วนที่เขาบอกว่าไม่ต้องทำออกก่อน เช่น "ไม่ต้องโอนเงินมา" แล้วค่อยดูว่าเขาขออะไร
+const REFUSED = /(ไม่ต้อง|ไม่ขอ|ไม่ได้ขอ|ไม่ให้|ไม่มี|ไม่เคย|อย่า|ห้าม)\S*(\s?(OTP|รหัส)\S*)?/gi;
+const SAID = {
+  accused: /ฟอกเงิน|พัวพัน/,
+  money: /โอน(เงิน)?(ก่อน|มา|\S{0,16}มา(ให้|ก่อน|ตรวจ))|ค่าดำเนินการ|เงินประกัน|ค่าธรรมเนียม/,
+  secret: /เลขบัตร|OTP|รหัส(?!คดี|รับแจ้ง)|เลขบัญชี(?!คนขาย|ผู้ขาย|ร้าน|ปลายทาง|ของเขา|ของคนขาย|ที่(คุณ)?โอนไป)/i,
 };
-// เรื่องที่ยังถามคนนี้ได้ ต้องรับสายแรกก่อน ไม่งั้นยังไม่มีอะไรให้ปรึกษา
-export function topicsLeft({ game, records, asked }, name) {
-  if (!game.phone.friends?.[name] || !records[0].messages.length) return [];
-  return Object.keys(TOPICS).filter((topic) => !asked[name]?.includes(topic));
+
+// เรื่องที่เกิดขึ้นจริงแล้วในสายนี้ คนใกล้ตัวจะคุยเรื่องไหนได้ขึ้นกับตรงนี้
+export function happened({ game, records, callIndex, transfer }) {
+  const { messages, dials } = records[callIndex];
+  const heard = messages.filter(({ role }) => role === "officer").map(({ text }) => text.replace(REFUSED, " "));
+  const asked = (name) => heard.some((text) => SAID[name].test(text));
+  // คุยกับคนรับสายแล้วจริง ไม่ใช่แค่โทรติด
+  const called = (match) => dials.some(({ number, messages: said }) => match(number) && said.some(({ role }) => role === "player") && said.at(-1).role === "officer");
+  const station = game.phone.station?.phone;
+  return {
+    talked: messages.length >= 3, // เขาเปิดสาย เราพูด เขาตอบ
+    accused: asked("accused"),
+    money: Boolean(transfer) || asked("money"),
+    secret: asked("secret"),
+    their_number: called((number) => number !== station),
+    asked_station: called((number) => number === station),
+    paid: records.some(({ lost }) => lost > 0), // เรื่องใหญ่ เล่าทีหลังก็ได้
+  };
+}
+
+// จังหวะที่ผู้เล่นพูดกับคนนี้ได้ตอนนี้ คุยเรื่องที่ค้างให้จบก่อน แล้วค่อยเล่าเรื่องใหม่
+export function openBeats(state, name) {
+  const friend = state.game.phone.friends?.[name];
+  if (!friend || state.typing[name]) return [];
+  const done = state.chats[name] ?? [];
+  const last = done.at(-1);
+  const now = happened(state);
+  const isDone = (id) => done.some((beat) => beat.id === id);
+  if (last?.call === state.callIndex && !(last.id === "money" && now.paid)) {
+    const answers = friend.beats.filter(({ after }) => after === last.id);
+    if (answers.length) return answers;
+  }
+  const told = (beat) => beat.say && !beat.after && !isDone(beat.id);
+  if (!last) return now.talked ? friend.beats.filter(({ id }) => id === "call") : [];
+  const later = last.call < state.callIndex && !isDone("again") && friend.beats.some(({ id }) => id === "again");
+  const news = friend.beats.filter((beat) => {
+    if (!told(beat) || beat.id === "call") return false;
+    if (beat.when === "again") return later && now.talked;
+    if (later && beat.when !== "paid") return false; // บอกก่อนว่ามีอีกสายโทรมา
+    return now[beat.when] && !(beat.when === "money" && now.paid);
+  });
+  // เรื่องเสียเงินมาก่อน และเล่าทีละไม่เกินสองเรื่อง ที่เหลือค่อยโผล่มาหลังเล่าจบ
+  return news.sort((a, b) => (b.when === "paid") - (a.when === "paid")).slice(0, 2);
+}
+
+// คนที่ทักมาก่อนเอง เพราะเห็นเรื่องที่เกิดขึ้น คืน { name, id }
+export function friendFirst(state) {
+  if (state.phase === "summary") return null;
+  const now = happened(state);
+  for (const [name, { beats }] of Object.entries(state.game.phone.friends ?? {})) {
+    const beat = beats.find(({ id, say, when }) => !say && now[when] && !state.chats[name]?.some((done) => done.id === id));
+    if (beat && !state.typing[name]) return { name, id: beat.id };
+  }
+  return null;
 }
 
 // สิ่งที่ทำหลังตัดสิน เทียบกับเฉลย คืน [ทำอะไร, เพราะอะไร]
@@ -183,15 +235,21 @@ export function reduce(state, action) {
       };
     }
 
-    case "ask": {
-      const { name, topic } = action;
-      if (!topicsLeft(state, name).includes(topic)) return state;
-      return {
+    case "ask": { // เริ่มหนึ่งจังหวะในแชต คำตอบตามมาเป็น sms ทีละข้อความ
+      const { name, id } = action;
+      const first = friendFirst(state);
+      const beat = openBeats(state, name).find((item) => item.id === id);
+      if (!beat && !(first?.name === name && first.id === id)) return state;
+      const started = {
         ...state,
-        asked: { ...state.asked, [name]: [...(state.asked[name] ?? []), topic] },
-        records: updateRecord(state, ({ asked }) => ({ asked: asked.includes(name) ? asked : [...asked, name] })),
-        ...withInbox([{ sender: name, text: TOPICS[topic], mine: true }, ...state.inbox]),
+        chats: { ...state.chats, [name]: [...(state.chats[name] ?? []), { id, call: state.callIndex }] },
+        typing: { ...state.typing, [name]: true },
       };
+      return beat ? {
+        ...started,
+        records: updateRecord(state, ({ asked }) => ({ asked: asked.includes(name) ? asked : [...asked, name] })),
+        ...withInbox([{ sender: name, text: beat.say, mine: true }, ...state.inbox]),
+      } : started;
     }
 
     case "search":
@@ -200,9 +258,10 @@ export function reduce(state, action) {
     case "searched":
       return state.search?.query === action.query ? { ...state, search: { query: action.query, results: action.results } } : state;
 
-    case "sms": // มาหลังคำพูดครู่หนึ่ง เหมือนข้อความจริง
+    case "sms": // มาหลังคำพูดครู่หนึ่ง เหมือนข้อความจริง done คือคนที่พิมพ์ครบแล้ว
       return {
         ...state,
+        typing: action.done ? { ...state.typing, [action.done]: false } : state.typing,
         ...withInbox([
           ...action.sms.map((item) => ({ ...item, fresh: state.screen !== "thread" || state.thread !== item.sender })),
           ...state.inbox,

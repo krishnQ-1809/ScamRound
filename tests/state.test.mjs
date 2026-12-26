@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { afterCall, canDial, canPay, dialMessages, dialedBefore, initial, reduce, topicsLeft } from "../app/static/state.js";
+import { afterCall, canDial, canPay, dialMessages, dialedBefore, friendFirst, happened, initial, openBeats, reduce } from "../app/static/state.js";
 
 const game = (calls = 1) => ({
   game_id: "g",
@@ -285,16 +285,100 @@ test("advice after a call fits what happened", () => {
   assert.equal(what({ next: ["block"] }, "fake"), "คุณบล็อกเบอร์ไว้");
 });
 
-test("friends can be asked once about each thing, after the first call is answered", () => {
-  const known = game();
-  known.phone.friends = { แม่: { careful: true, call: "ก", money: "ข", secret: "ค" } };
-  let s = initial(known);
-  assert.deepEqual(topicsLeft(s, "แม่"), []);
-  s = run(s, { type: "answer" }, { type: "ask", name: "แม่", topic: "money" }, { type: "ask", name: "แม่", topic: "money" });
-  assert.deepEqual(topicsLeft(s, "แม่"), ["call", "secret"]);
-  assert.deepEqual(topicsLeft(s, "ร้านค้า"), []);
-  assert.equal(s.inbox.filter((sms) => sms.mine).length, 1);
+const beat = (id, when, after = "", say = id) => ({ id, when, after, say, reply: ["ตอบ"] });
+const withFriends = (calls = 1) => {
+  const known = game(calls);
+  known.phone.station = { phone: "S" };
+  const beats = [
+    beat("call", "talked"), beat("call_1", "", "call"), beat("call_2", "", "call"), beat("again", "again"),
+    beat("money", "money"), beat("money_1", "", "money"), beat("secret", "secret"),
+  ];
+  known.phone.friends = {
+    แม่: { careful: true, beats: [...beats, beat("paid", "paid")] },
+    แฟน: { careful: true, beats: [...beats, beat("paid", "paid", "", ""), beat("paid_1", "", "paid")] },
+  };
+  return run(initial(known), { type: "answer" });
+};
+const ids = (s, name = "แม่") => openBeats(s, name).map(({ id }) => id);
+const ask = (id, name = "แม่") => ({ type: "ask", name, id });
+const answered = (text = "ตอบ", name = "แม่") => ({ type: "sms", sms: [{ sender: name, text }], done: name });
+const hear = (text, extra = {}) => [...say("ค่ะ"), replied({ text, ...extra })];
+const nextCall = [{ type: "hangup" }, { type: "verdict", verdict: "fake" }, { type: "settle", next: [] }, { type: "answer" }];
+
+test("there is nothing to tell a friend before talking to the caller", () => {
+  assert.deepEqual(ids(withFriends()), []);
+  assert.deepEqual(ids(run(withFriends(), ...say("ใครคะ"))), []); // เขายังไม่ตอบ
+  assert.deepEqual(ids(run(withFriends(), ...hear("ครับ"))), ["call"]);
+  assert.deepEqual(ids(run(withFriends(), ...hear("ครับ")), "ร้านค้า"), []);
+});
+
+test("a chat with a friend goes one step at a time", () => {
+  let s = run(withFriends(), ...hear("โอนมาก่อนนะครับ"), ask("money"));
+  assert.deepEqual(s.chats, {}); // ข้ามไปเรื่องเงินไม่ได้ ต้องเล่าก่อนว่ามีคนโทรมา
+  s = run(s, ask("call"));
+  assert.deepEqual(ids(s), []); // แม่กำลังพิมพ์
+  s = run(s, { type: "sms", sms: [{ sender: "แม่", text: "ยังพิมพ์อยู่" }] });
+  assert.deepEqual(ids(s), []);
+  s = run(s, answered());
+  assert.deepEqual(ids(s), ["call_1", "call_2"]);
+  s = run(s, ask("call_2"), answered());
+  assert.deepEqual(ids(s), ["money"]);
+  assert.equal(run(s, ask("call_1")), s);
+  s = run(s, ask("money"), answered(), ask("money_1"), answered());
+  assert.deepEqual(ids(s), []);
   assert.deepEqual(s.records[0].asked, ["แม่"]);
+  assert.equal(s.inbox.filter((sms) => sms.mine).length, 4);
+});
+
+test("only what the caller really asked for can be told", () => {
+  const after = (text, extra) => happened(run(withFriends(), ...hear(text, extra)));
+  for (const text of ["ค่าดำเนินการ 300 บาท โอนมาก่อน", "โอนเงินในบัญชีมาให้ตรวจสอบก่อน"]) assert.equal(after(text).money, true, text);
+  for (const text of ["ไม่ต้องโอนเงินมานะครับ", "คุณโอนไปวันไหนครับ", "ไม่มีค่าธรรมเนียมครับ"]) assert.equal(after(text).money, false, text);
+  assert.equal(after("ครับ", { transfer: { amount: 300, payee: "นาย ก" } }).money, true);
+  for (const text of ["บอกเลขบัตรประชาชนมา", "มีรหัส 6 หลักส่งไป อ่านให้ผมฟัง", "ขอเลขบัญชีด้วยครับ"]) assert.equal(after(text).secret, true, text);
+  for (const text of ["ไม่ต้องบอกเลขบัตรทางโทรศัพท์", "ไม่ขอ OTP ครับ", "มีเลขบัญชีคนขายไหมครับ"]) assert.equal(after(text).secret, false, text);
+  assert.equal(after("บัญชีคุณไปพัวพันคดีฟอกเงิน").accused, true);
+});
+
+test("a dial counts once the person who picked up has answered a question", () => {
+  const dialed = (number, ...more) => happened(run(withFriends(), { type: "dial", number },
+    { type: "dialReplied", callIndex: 0, count: 1, reply: { text: "สวัสดีค่ะ" } }, ...more));
+  const talk = [{ type: "dialDraft", text: "มีคนนี้ไหม" }, { type: "dialSend" }, { type: "dialReplied", callIndex: 0, count: 1, reply: { text: "มีค่ะ" } }];
+  assert.equal(dialed("S").asked_station, false);
+  assert.equal(dialed("S", ...talk).asked_station, true);
+  assert.equal(dialed("S", ...talk).their_number, false);
+  assert.equal(dialed("X", ...talk).their_number, true);
+});
+
+test("in the next call the friend hears about the new caller first", () => {
+  let s = run(withFriends(2), ...hear("ครับ"), ask("call"), answered());
+  assert.deepEqual(ids(s), ["call_1", "call_2"]);
+  s = run(s, ...nextCall);
+  assert.deepEqual(ids(s), []); // คำตอบที่ค้างจากสายก่อนไม่ต้องตอบแล้ว
+  s = run(s, ...say("ค่ะ"), { ...replied({ text: "โอนมาก่อน" }), callIndex: 1 });
+  assert.deepEqual(ids(s), ["again"]);
+  s = run(s, ask("again"), answered());
+  assert.deepEqual(ids(s), ["money"]);
+});
+
+test("after paying, a friend is told, and one of them notices first", () => {
+  const owed = { transfer: { amount: 300, payee: "นาย ก" } };
+  let s = run(withFriends(2), ...hear("โอนมาก่อน", owed), ask("call"), answered(), ask("call_1"), answered(), ask("money"), answered());
+  assert.equal(friendFirst(s), null);
+  s = run(s, { type: "transfer" });
+  assert.deepEqual(ids(s), ["paid"]); // เลิกเถียงเรื่องจะโอนดีไหม
+  assert.deepEqual(friendFirst(s), { name: "แฟน", id: "paid" });
+  const sent = s.inbox.length;
+  s = run(s, ask("paid", "แฟน"));
+  assert.equal(friendFirst(s), null);
+  assert.equal(s.inbox.length, sent);
+  assert.deepEqual(s.records[0].asked, ["แม่"]);
+  s = run(s, answered("เงินไปไหน", "แฟน"));
+  assert.deepEqual(ids(s, "แฟน"), ["paid_1"]);
+  const secret = run(s, ...hear("ขอเลขบัญชีกับรหัสด้วย"));
+  assert.deepEqual(ids(secret), ["paid", "secret"]); // เรื่องใหญ่มาก่อน
+  s = run(s, ...nextCall);
+  assert.deepEqual(ids(s), ["paid"]); // ยังเล่าทีหลังได้
 });
 
 test("a slow search does not replace a newer one", () => {

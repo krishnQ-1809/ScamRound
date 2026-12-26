@@ -1,7 +1,7 @@
 // วาดหน้าจอจากสถานะ และคุยกับเซิร์ฟเวอร์
 import {
-  afterCall, amountAsked, canDial, canPay, dialCount, dialMessages, dialedBefore, initial, reduce, topicsLeft, turnsUsed,
-  MAX_LENGTH, MAX_TURNS, TOPICS,
+  afterCall, amountAsked, canDial, canPay, dialCount, dialMessages, dialedBefore, friendFirst, happened, initial, openBeats, reduce, turnsUsed,
+  MAX_LENGTH, MAX_TURNS,
 } from "./state.js";
 import { glitch } from "./glitch.js";
 
@@ -11,7 +11,7 @@ const after = document.getElementById("after");
 const screen = document.getElementById("screen");
 const notice = document.getElementById("notice");
 const SMS_DELAY = 2500; // ข้อความเข้าหลังเขาพูดจบครู่หนึ่ง
-const FRIEND_DELAY = 1800;
+const NOTICE_DELAY = 4000; // คนใกล้ตัวที่ทักมาก่อน ใช้เวลาเห็นเรื่องสักพัก
 const live = document.getElementById("live");
 const APPS = [
   ["phone", "โทรศัพท์"], ["messages", "ข้อความ"], ["bank", "ธนาคาร"],
@@ -85,6 +85,8 @@ function dispatch(action) {
   const before = state;
   state = reduce(state, action);
   if (state !== before && !action.type.toLowerCase().endsWith("draft")) render(action.type);
+  const first = state !== before && friendFirst(state);
+  if (first) chatWith(first.name, first.id, NOTICE_DELAY);
 }
 
 async function send() {
@@ -169,11 +171,21 @@ dialog.addEventListener("cancel", (event) => {
   dispatch({ type: "check" });
 });
 
-function askFriend(name, topic) {
+// คนใกล้ตัวตอบทีละข้อความ ข้อความยาวพิมพ์นานกว่า
+function chatWith(name, id, wait = 0) {
   const { game } = state;
-  dispatch({ type: "ask", name, topic });
-  setTimeout(() => state.game === game && state.phase !== "summary"
-    && dispatch({ type: "sms", sms: [{ sender: name, text: game.phone.friends[name][topic] }] }), FRIEND_DELAY);
+  const before = state;
+  dispatch({ type: "ask", name, id });
+  if (state === before) return;
+  const { reply } = game.phone.friends[name].beats.find((beat) => beat.id === id);
+  const next = (index, delay) => setTimeout(() => {
+    if (state.game !== game || state.phase === "summary") return;
+    const last = index === reply.length - 1;
+    dispatch({ type: "sms", sms: [{ sender: name, text: reply[index] }], done: last ? name : null });
+    if (state.screen === "thread" && state.thread === name) live.textContent = reply[index];
+    if (!last) next(index + 1, 0);
+  }, delay + Math.min(900 + reply[index].length * 35, 2600));
+  next(0, wait);
 }
 
 async function lookUp(query) {
@@ -327,19 +339,27 @@ const VIEWS = {
 
   thread() {
     const { thread } = state;
+    let shown = null; // บอกเวลาเฉพาะตอนที่เวลาเปลี่ยน
     const bubbles = state.inbox.filter(({ sender }) => sender === thread).reverse()
-      .flatMap(({ text, time, mine }) => {
+      .flatMap(({ text, time = "วันนี้ 18:42", mine }) => {
         const number = text.match(/0X-XXX-\d{4}/)?.[0];
-        return [el("small", {}, time || "วันนี้ 18:42"), el("p", { class: mine ? "mine" : "" }, text), ...(number ? [dialButton(number)] : [])];
+        const stamp = time === shown ? [] : [el("small", {}, time)];
+        shown = time;
+        return [...stamp, el("p", { class: mine ? "mine" : "" }, text), ...(number ? [dialButton(number)] : [])];
       });
     const [view] = appPage(bar(thread, { before: avatar(thread), back: "messages" }), el("div", { class: "chat" }, ...bubbles));
     const { contacts, friends } = state.game.phone;
     if (!contacts.includes(thread)) view.append(el("p", { class: "noreply" }, "ผู้ส่งนี้ไม่รับข้อความตอบกลับ"));
     else if (friends[thread]) {
-      const topics = topicsLeft(state, thread);
-      view.append(topics.length
-        ? el("div", { class: "topics" }, el("small", {}, `ปรึกษา${thread}`), ...topics.map((topic) => button(TOPICS[topic], () => askFriend(thread, topic))))
-        : el("p", { class: "noreply" }, state.asked[thread] ? "ถามครบแล้ว" : "ยังไม่มีเรื่องให้ปรึกษา"));
+      const beats = openBeats(state, thread);
+      if (state.typing[thread]) view.append(el("p", { class: "noreply" }, `${thread}กำลังพิมพ์...`));
+      else if (beats.length) {
+        view.append(el("div", { class: "topics" }, el("small", {}, beats[0].after ? `ตอบ${thread}` : `เล่าให้${thread}ฟัง`),
+          ...beats.map(({ id, say }) => button(say, () => chatWith(thread, id)))));
+      } else {
+        view.append(el("p", { class: "noreply" }, happened(state).talked
+          ? "ยังไม่มีเรื่องใหม่จะเล่า" : `คุยกับคนที่โทรมาก่อน แล้วค่อยมาเล่าให้${thread}ฟัง`));
+      }
     }
     return [view];
   },
@@ -579,7 +599,7 @@ function render(cause) {
 }
 
 function showLatest() {
-  const log = screen.querySelector(state.screen === "thread" ? ".scroll" : ".log");
+  const log = screen.querySelector(state?.screen === "thread" ? ".scroll" : ".log");
   if (log) log.scrollTop = log.scrollHeight;
 }
 window.addEventListener("resize", showLatest); // แป้นพิมพ์เปิดปิดแล้วจอเปลี่ยนขนาด

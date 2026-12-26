@@ -73,13 +73,25 @@ class Pull(BaseModel):
     idea: str  # ให้ AI: รู้อะไรเกี่ยวกับเขา และใช้ได้ตอนไหน AI แต่งคำพูดเอง
 
 
+class Beat(BaseModel):
+    """หนึ่งจังหวะในแชตกับคนใกล้ตัว ผู้เล่นพูด say แล้วเขาตอบ reply ทีละข้อความ
+
+    when คือเรื่องที่ต้องเกิดในสายนั้นก่อน (รายชื่ออยู่ใน happened ของ state.js)
+    after คือเป็นคำตอบของจังหวะไหน ข้อที่ after เหมือนกันเลือกได้ข้อเดียว
+    """
+
+    id: str
+    when: Literal["", "talked", "again", "accused", "money", "secret", "their_number", "asked_station", "paid"] = ""
+    after: str = ""
+    say: str = ""  # ว่างคือเขาทักมาก่อนเอง
+    reply: list[str]
+
+
 class Friend(BaseModel):
-    """คนใกล้ตัวที่ผู้เล่นทักไปปรึกษาได้ ตอบสามเรื่อง careful คือแนะนำให้เช็กก่อน"""
+    """คนใกล้ตัวที่ผู้เล่นทักไปปรึกษาได้ careful คือแนะนำให้เช็กก่อน เขาไม่รู้ว่าสายไหนปลอม"""
 
     careful: bool
-    call: str  # มีคนอ้างเป็นตำรวจโทรมา
-    money: str  # เขาให้โอนเงิน
-    secret: str  # เขาขอเลขหรือรหัส
+    beats: list[Beat]
 
 
 class Persona(BaseModel):

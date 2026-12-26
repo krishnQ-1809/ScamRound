@@ -305,6 +305,10 @@ body[data-mode="choose"] .scene { display: none; }
 .topics { display: grid; gap: 8px; padding: 12px 16px 16px; border-top: 1px solid #e4e6e9; }
 .topics button { min-height: 44px; padding: 8px 16px; border: 1px solid #1a66c9; border-radius: 22px; background: none; color: #1a55a8; font-size: 15px; text-align: left; }
 .topics button:hover { background: #eaf1fb; }
+@media (max-height: 480px) { /* มือถือแนวนอน ให้เหลือที่อ่านแชต */
+  .topics { grid-template-columns: 1fr 1fr; padding: 8px 16px 10px; gap: 4px 8px; }
+  .topics small { grid-column: 1 / -1; }
+}
 .query svg { width: 20px; height: 20px; color: #5f6368; }
 .result { padding: 16px 18px; border-top: 1px solid #e4e6e9; }
 .result .from { display: grid; grid-template-columns: 30px 1fr; gap: 0 10px; align-items: center; line-height: 1.35; }
