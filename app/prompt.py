@@ -122,6 +122,15 @@ def signs(game: Game, script: Script, messages: list[Message]) -> str:
     return "\n".join(f"{n}. {clue.sign}" for n, clue in enumerate(script.clues, 1) if n not in hidden)
 
 
+def just_wrong(game: Game, script: Script, messages: list[Message]) -> list[str]:
+    """เลขที่คนโทรเพิ่งขอ แล้วประโยคล่าสุดให้มาผิด เพิ่งขอไป จึงรู้ว่าเขาตั้งใจบอกเลขนี้"""
+    if len(messages) < 2 or messages[-1].role != "player":
+        return []
+    card, asked = game.persona.card, messages[-2].text
+    wrong = find_wrong_numbers(messages[-1].text, card)
+    return [name for name in script.brief.wants if name in wrong and ASKED[name] in asked and not notebook.usable(name, messages, card)]
+
+
 def status(game: Game, script: Script, messages: list[Message], last: bool) -> str:
     said = [message.text for message in messages if message.role == "player"]
     card = game.persona.card
@@ -131,6 +140,8 @@ def status(game: Game, script: Script, messages: list[Message], last: bool) -> s
     for name in script.brief.wants:
         if notebook.usable(name, messages, card):
             lines.append(f"{NAMES[name]}: ได้แล้วและใช้ได้ ไม่ต้องขออีก")
+        elif name in just_wrong(game, script, messages):
+            lines.append(f"{NAMES[name]}: เขาเพิ่งให้มาแต่ใช้ไม่ได้ คำตอบนี้ต้องบอกเขาว่าเลขนี้ใช้ไม่ได้ และขอให้ตรวจแล้วบอกใหม่ ห้ามพูดเหมือนได้แล้ว และยังไม่ไปเรื่องต่อไป")
         elif notebook.noted(name, messages):
             lines.append(f"{NAMES[name]}: เขาให้มาแต่ใช้ไม่ได้ ขอให้ตรวจแล้วบอกใหม่")
         elif said and name in find_wrong_numbers(said[-1], card):  # AI ยังไม่ได้อ่านประโยคนี้ จึงให้คิดเองว่าเขาตั้งใจบอกไหม

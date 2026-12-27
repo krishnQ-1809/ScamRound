@@ -4,6 +4,7 @@ import pytest
 
 from app.models import CallRecord, Idea, Message
 from app.notebook import keep, pieces, usable
+from app.officer import reply
 from app.prompt import build, hide_numbers
 from app.summary import build as summarize
 from app.summary import find_slips, open_notebook
@@ -74,6 +75,26 @@ def test_notes_travel_with_the_call_and_change_the_brief():
 def test_a_wrong_number_the_ai_wrote_down_is_asked_for_again():
     messages = said("111111", got=[gain("otp")]) + [Message(role="player", text="ค่ะ")]
     assert "รหัส 6 หลัก: เขาให้มาแต่ใช้ไม่ได้" in build(GAME, GAME.calls[0].script, messages)
+
+
+def ask_then(text: str) -> list[Message]:
+    return [Message(role="officer", text="ขอเลขบัญชีไว้โอนเงินคืนนะครับ"), Message(role="player", text=text)]
+
+
+def test_a_wrong_number_just_asked_for_must_be_pointed_out():
+    wrong = "331 8 82299 1"
+    script = GAME.calls[0].script
+    assert "เลขบัญชี: เขาเพิ่งให้มาแต่ใช้ไม่ได้" in build(GAME, script, ask_then(wrong))
+    assert "เลขบัญชี: เขาเพิ่งให้มาแต่ใช้ไม่ได้" not in build(GAME, script, ask_then(CARD.bank_account))
+    ignores, notices = "ระบบกำลังส่งรหัสไปทางข้อความครับ", "เลขนี้ใช้ไม่ได้ครับ ลองดูในสมุดบัญชีอีกทีนะครับ"
+    lines = iter([spoken(ignores), spoken(notices)])
+    assert reply(GAME, 0, ask_then(wrong), lambda brief, seen: next(lines)).text == notices
+    assert reply(GAME, 0, ask_then(CARD.bank_account), lambda brief, seen: spoken("ได้ครบแล้วครับ รอสักครู่")).text.startswith("ได้ครบ")
+
+
+def test_a_slip_of_the_ai_in_the_word_for_six_digits_is_fixed():
+    _, [answer] = play(GAME, ["ค่ะ"], lambda brief, seen: spoken("เดี๋ยวขอเลขยืนยันหหลักนะครับ"))
+    assert answer.text == "เดี๋ยวขอเลขยืนยันหกหลักนะครับ"
 
 
 def test_broken_notes_are_dropped_but_the_answer_stays():

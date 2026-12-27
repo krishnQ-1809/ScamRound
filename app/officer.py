@@ -62,7 +62,9 @@ PHONE = re.compile(r"0[\dxX](?:[- ]?[\dxX]){6,8}(?![\dxX])")  # เบอร์�
 ALIKE = 0.85  # เหมือนกันเกินนี้ถือว่าพูดซ้ำ
 REPEATED = "ซ้ำกับที่พูดไปแล้ว ให้พูดเรื่องใหม่หรือพูดด้วยคำอื่น"
 NOT_ASKED = "ยังไม่ได้ถามว่าตำรวจที่โทรหาเขาชื่ออะไร"
-MINOR = (REPEATED, NOT_ASKED)  # แก้ไม่ได้ก็ยังดีกว่าไม่ได้คำตอบ
+IGNORED = "เลขที่เขาเพิ่งบอกใช้ไม่ได้ แต่คุณพูดเหมือนใช้ได้ ต้องบอกเขาว่าเลขใช้ไม่ได้ แล้วขอใหม่"
+NOTICED = re.compile(r"ไม่ได้|ไม่ถูก|ไม่ตรง|ไม่ครบ|ไม่พบ|ไม่เจอ|ไม่ผ่าน|ไม่ขึ้น|ผิด|อีกครั้ง|อีกที|อีกรอบ|ใหม่|ทวน")
+MINOR = (REPEATED, NOT_ASKED, IGNORED)  # แก้ไม่ได้ก็ยังดีกว่าไม่ได้คำตอบ
 ASKS_NAME = re.compile(r"ชื่อ|ท่านไหน|ท่านใด|คนไหน|ใคร")
 FOREIGN = re.compile(r"[^\W\d_A-Za-zก-๛]|\ufffd")  # AI หลุดอักษรภาษาอื่นปนมาในคำไทย
 NOISE = {
@@ -178,7 +180,7 @@ def improvise(brief: str, messages: list[Message], generate: Generate, problem: 
             if status in (500, 503):  # ฝั่ง AI สะดุดชั่วครู่ ลองใหม่มักได้
                 continue
             return alike
-        answer.say, answer.sms = (" ".join(text.split()).strip("\"“” ") for text in (answer.say, answer.sms))
+        answer.say, answer.sms = (" ".join(text.split()).strip("\"“” ").replace("หหลัก", "หกหลัก") for text in (answer.say, answer.sms))
         if not (found := problem(answer)):
             return answer
         log.warning("ทิ้งคำตอบของ AI: %s", found)
@@ -250,6 +252,8 @@ def reply(game: Game, call_index: int, messages: list[Message], generate: Genera
             return "เดาว่าสายก่อนจริงหรือปลอม คุณไม่รู้ ให้บอกว่ายืนยันแทนไม่ได้"
         if repeats(answer.say, messages):
             return REPEATED
+        if prompt.just_wrong(game, script, messages) and not NOTICED.search(answer.say):
+            return IGNORED
         if answer.sms and can_send and not sms_from(answer.sms, game, script, messages):
             return "SMS มีคำหรือตัวเลขที่ห้ามใช้ หรือยาวเกินไป"
         if not answer.sms and not prompt.sent(messages) and CLAIMS_SMS.search(answer.say):
