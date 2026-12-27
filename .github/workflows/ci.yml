@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.5"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: เทสต์เซิร์ฟเวอร์
+        run: uv run --locked --python 3.14 pytest -q
+      - name: เทสต์หน้าเว็บ
+        run: node --test tests/state.test.mjs
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: สร้าง image
+        run: docker build -t scamround .
+      - name: เปิดเกมโดยไม่มีคีย์ แล้วลองเริ่มเล่น
+        run: |
+          docker run -d --name game -p 8000:8000 scamround
+          curl -fsS --retry 20 --retry-delay 1 --retry-all-errors http://localhost:8000/healthz
+          curl -fsS http://localhost:8000/ | grep -q ScamRound
+          curl -fsS -H 'content-type: application/json' -d '{"character": "manee"}' http://localhost:8000/api/game | grep -q game_id
+      - name: ตรวจว่าไม่รันเป็น root และไม่มีไฟล์ลับ
+        run: |
+          test "$(docker exec game id -u)" = 1000
+          test -z "$(docker exec game find /app -name '.env*' -not -path '*/.venv/*')"
+      - name: ดู log ถ้าพัง
+        if: failure()
+        run: docker logs game
