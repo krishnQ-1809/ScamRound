@@ -1031,7 +1031,7 @@ function rulesPage() {
       el("div", { class: "status" }, el("span", {}, "18:42"), icon("bars"), icon("wifi"), icon("battery")), face)),
     el("ul", {}, ...rules.map((rule) => el("li", {}, rule))),
     el("footer", {},
-      el("p", {}, el("span", {}, "คนในสายคือ AI สิ่งที่คุณพิมพ์จะถูกส่งให้ Google ซึ่งอาจมีคนอ่านและนำไปพัฒนาบริการ ", el("b", {}, "อย่าพิมพ์ข้อมูลจริงของคุณ"), " ในเกมมีบัตรสมมติให้ใช้")),
+      el("p", {}, el("span", {}, "คนในสายคือ AI สิ่งที่คุณพิมพ์จะถูกส่งให้ Google ซึ่งอาจมีคนอ่านและนำไปพัฒนาบริการ ", el("b", {}, "อย่าพิมพ์ข้อมูลจริงของคุณ"), " ในเกมมีบัตรสมมติให้ใช้ เราไม่เก็บแชต เก็บแค่จำนวนคนเล่น")),
       el("button", { type: "button", class: "red ring", on: ["click", (event) => { agreed = true; start(event); }] },
         icon("phone"), el("b", {}, "เข้าใจแล้ว"), el("span", {}, "ฉันอายุ 18 ปีขึ้นไป")))));
   if (calm.matches) show(0);
@@ -1039,10 +1039,21 @@ function rulesPage() {
   page.querySelector("h1").focus({ preventScroll: true });
 }
 
+/** เครื่องนี้เคยเล่นหรือยัง จำแค่นี้เพื่อไม่ให้นับคนเดิมซ้ำ เบราว์เซอร์ที่ไม่ให้จำจะถือว่าเคยเล่นแล้ว */
+function played(now) {
+  try {
+    if (now) localStorage.setItem("played", "yes");
+    return localStorage.getItem("played") === "yes";
+  } catch {
+    return true;
+  }
+}
+
 function choosePage(cast) {
   const pick = (person) => ({ currentTarget: trigger }) =>
     waiting(trigger, trigger.querySelector(".about b"), async () => {
-      state = initial(await post("/api/game", { character: person.id }));
+      state = initial(await post("/api/game", { character: person.id, first: !played() }));
+      played(true);
       layDesk();
       showStory();
     });

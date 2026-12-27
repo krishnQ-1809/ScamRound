@@ -17,6 +17,7 @@ def no_real_ai(monkeypatch):
     """เทสต์ห้ามเรียก AI จริง แม้เครื่องนี้มีคีย์"""
     monkeypatch.setattr(main, "generate", None)
     monkeypatch.setattr(main, "limiter", Limiter(per_ip=60, window=600, per_day=200))
+    monkeypatch.setattr(main.counter, "count", main.counter.ignore)  # ห้ามบวกยอดจริง
 
 
 def start(character: str = "manee") -> dict:

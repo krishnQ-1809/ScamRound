@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from app import games, gemini, officer, search, summary
+from app import counter, games, gemini, officer, search, summary
 from app.limits import Limiter
 from app.models import MAX_MESSAGES, CallRecord, Found, Game, Message, Reply, Summary
 
@@ -22,10 +22,12 @@ generate = gemini.with_spare(
     gemini.make_generate(key, os.environ.get("GEMINI_SPARE_MODEL") or gemini.SPARE),
 )
 limiter = Limiter(per_ip=60, window=600, per_day=int(os.environ.get("AI_DAILY_LIMIT") or 200))
+count_limiter = Limiter(per_ip=60, window=600, per_day=5000)  # กันคนยิงให้ยอดพุ่งหรือโควตาหมด เกินแล้วเล่นได้แต่ไม่นับ
 
 
 class GameRequest(BaseModel):
     character: str
+    first: bool = False  # เครื่องนี้ยังไม่เคยเล่น
 
 
 class ChatRequest(BaseModel):
@@ -74,6 +76,11 @@ def speaker(http: Request) -> officer.Generate:
     return generate if generate and limiter.allow(address(http)) else officer.busy
 
 
+def count(http: Request, *names: str) -> None:
+    if counter.count is not counter.ignore and count_limiter.allow(address(http)):
+        counter.count(*names)
+
+
 def check_messages(messages: list[Message], limit: int) -> None:
     texts = [message.text for message in messages if message.role == "player"]
     if messages[-1].role != "player":
@@ -112,9 +119,10 @@ def characters(skip: str = "") -> list[dict]:
 
 
 @app.post("/api/game")
-def new_game(request: GameRequest) -> dict:
+def new_game(request: GameRequest, http: Request) -> dict:
     """ส่งเฉพาะสิ่งที่ผู้เล่นเห็นได้ ห้ามส่งเฉลย"""
     game = found(games.random_game(request.character))
+    count(http, "started", *(["players"] if request.first else []))
     return {
         "game_id": game.id,
         "phone": {**game.persona.model_dump(exclude={"hook", "fee", "call_name", "you", "pulls", "quirks"}), "website": search.STATION},
@@ -154,11 +162,13 @@ def look_up(request: SearchRequest) -> list[Found]:
 
 
 @app.post("/api/summary")
-def finish(request: SummaryRequest) -> Summary:
+def finish(request: SummaryRequest, http: Request) -> Summary:
     game = found(games.find_game(request.game_id))
     if len(request.records) != len(game.calls):
         raise HTTPException(422, "ต้องส่งผลครบทุกสาย")
-    return summary.build(game, request.records)
+    result = summary.build(game, request.records)
+    count(http, "finished")
+    return result
 
 
 @lru_cache
