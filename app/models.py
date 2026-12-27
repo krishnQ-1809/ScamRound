@@ -193,7 +193,7 @@ class Script(BaseModel):
     key_lines: dict[int, str]
     sms: dict[int, list[Sms]]
     transfer: Transfer | None = None  # ตัวจริงไม่มี
-    dial: dict[Literal["official", "callback"], str]  # คำตอบเมื่อผู้เล่นโทรเช็ก
+    dial: dict[Literal["official", "advice", "callback"], str]  # คำตอบเมื่อผู้เล่นโทรเช็ก
     clues: list[Clue]
 
 

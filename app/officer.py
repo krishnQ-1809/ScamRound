@@ -39,7 +39,7 @@ HARMLESS = re.compile(
     # ถามถึงการโอนที่เกิดไปแล้ว เช่น โอนไปตอนกี่โมง หลังโอนแล้วเขาพูดอะไร
     r"(?:ตอน|เวลา|หลัง(?:จาก)?)(?:ที่)?(?:คุณ|ลุง|ยาย|ครู)?โอน(?:เงิน)?(?!\S{0,8}(?:มา|ให้ผม|ให้ดิฉัน|ให้เรา|บัญชี))"
     r"|(?<!ช่วย)(?<!ให้)โอน(?:(?!มา|ให้ผม|ให้ดิฉัน|ให้เรา|บัญชี)\S){0,30}?\s?(?:ตอน(?!นี้)|กี่โมง|เมื่อ(?:ไหร่|ไร|วาน)|ช่วงไหน|เวลา(?:ไหน|กี่|เท่า|ประมาณ))|"
-    rf"(?:สลิป|หลักฐาน)(?:การ)?โอน|(?:ไม่ต้อง|ไม่ขอ|ไม่ได้ขอ|ไม่มี|ไม่เคย|อย่า|ห้าม)\S{{0,20}}?{SECRET}"
+    rf"(?:สลิป|หลักฐาน)(?:การ)?โอน|(?:ไม่ต้อง|ไม่ขอ|ไม่ได้ขอ|ไม่มี|ไม่เคย|อย่า|ห้าม)\S{{0,20}}?(?:ข้อมูล\S{{0,12}}?\s?(?:หรือ|และ)\S{{0,6}}?)?{SECRET}"
     rf"(?:(?:\S{{0,12}}?|\s?(?:หรือ|และ|กับ)\S{{0,10}}?){SECRET})*",
     re.IGNORECASE,
 )
@@ -69,6 +69,7 @@ IGNORED = "เลขที่เขาเพิ่งบอกใช้ไม่
 NOTICED = re.compile(r"ไม่ได้|ไม่ถูก|ไม่ตรง|ไม่ครบ|ไม่พบ|ไม่เจอ|ไม่ผ่าน|ไม่ขึ้น|ผิด|อีกครั้ง|อีกที|อีกรอบ|ใหม่|ทวน")
 NAGGING = "เพิ่งถามหรือขอเรื่องนี้ไปในคำตอบที่แล้ว ให้ตอบเฉพาะสิ่งที่เขาเพิ่งพูดแล้วหยุดแค่นั้น ไม่ต้องถามหรือขออะไร"
 MINOR = (REPEATED, NAGGING, NOT_ASKED, IGNORED)  # แก้ไม่ได้ก็ยังดีกว่าไม่ได้คำตอบ
+BYE = re.compile(r"ขอบคุณ|ขอบใจ|สวัสดี|แค่นี้|บาย")
 ASKS_NAME = re.compile(r"ชื่อ|ท่านไหน|ท่านใด|คนไหน|ใคร")
 FOREIGN = re.compile(r"[^\W\d_A-Za-zก-๛]|\ufffd|[ก-๛][a-z]|[a-z][ก-๛]")  # AI หลุดอักษรภาษาอื่นปนมาในคำไทย
 NOISE = {
@@ -311,6 +312,7 @@ class Desk:
     goodbye: str
     officer: str  # คนที่ผู้เล่นน่าจะโทรมาถามถึง
     others: dict[str, str] = field(default_factory=dict)  # ชื่อคนโทรสายอื่น -> เรื่องที่คนรับสายพูดได้
+    advice: dict[str, str] = field(default_factory=dict)  # ชื่อคนโทร -> สิ่งที่แนะนำให้ผู้เล่นทำต่อ มีแค่สถานีจริง
 
     def facts_about(self, asked: str, asked_before: str) -> dict[str, str]:
         """เรื่องของคนที่ผู้เล่นบอกชื่อแล้ว ถ้ายังไม่บอกคือยังไม่รู้ว่าถามถึงใคร"""
@@ -335,7 +337,8 @@ def find_desk(game: Game, call_index: int, number: str) -> Desk | None:
     officer = game.calls[call_index].script.officer
     if number == game.persona.station.phone:
         known = {call.script.officer: call.script.dial["official"] for call in game.calls[:call_index]}
-        return Desk("real", game.calls[call_index].script.dial["official"], "ถ้ายังไม่แน่ใจ มาที่สถานีได้ตลอดเลยค่ะ สวัสดีค่ะ", officer, known)
+        advice = {call.script.officer: call.script.dial["advice"] for call in game.calls[: call_index + 1]}
+        return Desk("real", game.calls[call_index].script.dial["official"], "ถ้ายังไม่แน่ใจ มาที่สถานีได้ตลอดเลยค่ะ สวัสดีค่ะ", officer, known, advice)
     if number == game.callback:  # เบอร์นี้เป็นของโจรคนเดิม แม้จะโทรตอนสายอื่น
         for call in game.calls:
             if "callback" in call.script.dial:
@@ -391,7 +394,8 @@ def dial(
             return NOT_ASKED
         return ""
 
-    brief = prompt.desk(desk.kind, station, about, last, before if again else [])
+    advice = [desk.advice[name] for name in about if name in desk.advice]
+    brief = prompt.desk(desk.kind, station, about, last, before if again else [], advice)
     if answer := improvise(brief, messages, generate, problem):
         return Reply(text=answer.say, source="ai", ended=last or answer.act == "hangup")
     if generate is not busy and not last and (noise := unclear("หญิง", everything)):
@@ -400,8 +404,11 @@ def dial(
         text = NO_NAME if any(ASK_NAME in message.text for message in messages) else ASK_NAME
         return Reply(text=text, source="script", ended=last)
     # บทตอบเรื่องคนที่เขาเพิ่งเอ่ยชื่อก่อน
-    facts = next((facts for name, facts in about.items() if mentions(messages[-1].text, name)), next(iter(about.values())))
+    name = next((name for name in about if mentions(messages[-1].text, name)), next(iter(about)))
+    facts = about[name]
     told = any(facts in message.text for message in messages)
+    if told and not last and not BYE.search(messages[-1].text) and (tip := desk.advice.get(name)) and not any(tip in message.text for message in messages):
+        return Reply(text=tip, source="script", ended=False)  # ถามต่อหลังรู้แล้วว่าใครโทรมา ให้บอกว่าควรทำอะไรก่อนลา
     if any(facts in message.text for message in before):
         facts = f"ตามที่บอกไปก่อนหน้านี้นะคะ {facts}"
     return Reply(text=desk.goodbye if told else facts, source="script", ended=told or last)

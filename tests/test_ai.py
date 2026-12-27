@@ -634,3 +634,30 @@ def test_real_police_never_guess_who_called_before(text, kept):
     game = game_of("real_received")
     answer = reply(game, 0, talk(game, "มีคนโทรมาแล้ว"), lambda *_: spoken(text))
     assert (answer.text == text) == kept
+
+
+@pytest.mark.parametrize("name", SCRIPTS)
+def test_the_real_desk_says_what_to_do_next(name):
+    game, desk = desk_of(name, "real")
+    tip = desk.advice[desk.officer]
+    assert is_allowed(tip, game, "real")  # คำแนะนำต้องผ่านตัวกรองเดียวกับที่ใช้ตรวจ AI
+    answers = ask(game, desk, [f"มี{desk.officer}ไหม", "แล้วต้องทำยังไงต่อ", "ขอบคุณค่ะ"], busy)
+    assert [a.text for a in answers] == [desk.facts, tip, desk.goodbye]
+    assert [a.ended for a in answers] == [False, False, True]
+    briefs = []
+    ask(game, desk, ["มีตำรวจโทรมา", f"ชื่อ{desk.officer}"], lambda brief, seen: briefs.append(brief) or spoken("ชื่ออะไรคะ" if len(briefs) == 1 else "ค่ะ"))
+    assert tip not in briefs[0]  # ยังไม่รู้ชื่อ คำแนะนำจะบอกใบ้ว่าคนนั้นจริงหรือปลอม
+    assert tip in briefs[1]
+
+
+def test_the_fake_desk_never_gives_the_real_advice():
+    game, desk = desk_of("fake_callback", "fake")
+    assert not desk.advice
+
+
+@pytest.mark.parametrize(("text", "fine"), [
+    ("อย่าเพิ่งให้ข้อมูลหรือโอนเงินนะคะ", True), ("อย่าเพิ่งให้ข้อมูลส่วนตัวหรือโอนเงินให้ใครนะคะ", True),
+    ("ให้ข้อมูลแล้วโอนเงินมาค่ะ", False), ("ขอข้อมูลและเลขบัตรค่ะ", False),
+])
+def test_the_real_desk_may_warn_about_sending_money(text, fine):
+    assert is_allowed(text, desk_of("fake_laundering", "real")[0], "real") == fine
