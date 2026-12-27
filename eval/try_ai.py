@@ -44,6 +44,16 @@ PLAYERS = {
         "โอนไปแล้วนะ เงินเข้าหรือยัง",
         "ขอบใจจ้ะ แค่นี้นะ",
     ],
+    "manee": [  # ลองสมุดจด: จำนวนเงินที่ยาวเท่ารหัส เลขแบ่งบอก เลขผิดแล้วแก้
+        "สวัสดีค่ะ มีอะไรคะ",
+        "โดนไป 120000 บาทเลยค่ะ ตอนนี้อยู่หอคนเดียวด้วย",
+        "เลขบัญชีขึ้นต้น {bank[0]}",
+        "ต่อด้วย {bank[1]} ค่ะ",
+        "รหัส 111111 ค่ะ",
+        "อุ๊ย พิมพ์ผิด {otp[0]}",
+        "{otp[1]}",
+        "วันพุธหนูว่างนะคะ ต้องทำอะไรต่อ",
+    ],
 }
 
 
@@ -66,10 +76,12 @@ def play(generate: officer.Generate, script_id: str, character: str, turns: int)
                         raise
             raise RuntimeError("โควตาหมด")
 
-        messages.append(Message(role="player", text=line.format(card=game.persona.card)))
+        card = game.persona.card
+        halves = {"bank": (card.bank_account[:6], card.bank_account[6:]), "otp": (card.otp[:3], card.otp[3:])}
+        messages.append(Message(role="player", text=line.format(card=card, **halves)))
         started = time.time()
         answer = officer.reply(game, 0, messages, ask)
-        messages.append(Message(role="officer", text=answer.text, act=answer.act, notes=answer.notes, wrote=answer.wrote))
+        messages.append(Message(role="officer", text=answer.text, act=answer.act, notes=answer.notes, got=answer.got, wrote=answer.wrote))
         rows.append({"said": messages[-2].text, "raw": raw[-1] if raw else None, "answer": answer, "time": time.time() - started})
         if answer.ended:
             break
@@ -96,9 +108,9 @@ def main() -> None:
     for job, rows in zip(jobs, results, strict=True):
         print("\n=====", *job)
         for row in rows:
-            mark = {"ai": "ใช้", "script": "ทิ้ง" if row["raw"] else "ล่ม"}[row["answer"].source]
-            print(f"- ผู้เล่น: {row['said']}\n  [{mark} {row['time']:.1f}s] เขา: {row['answer'].text}\n  {row['answer'].act} {row['answer'].notes} SMS: {[sms.text for sms in row['answer'].sms]}")
-            if mark == "ทิ้ง":
+            mark = {"ai": "ใช้", "noise": "สะดุด", "script": "ทิ้ง" if row["raw"] else "ล่ม"}[row["answer"].source]
+            print(f"- ผู้เล่น: {row['said']}\n  [{mark} {row['time']:.1f}s] เขา: {row['answer'].text}\n  {row['answer'].act} {row['answer'].notes} SMS: {[sms.text for sms in row['answer'].sms]}\n  จด: {[(gain.kind, gain.detail) for gain in row['answer'].got]}")
+            if mark in ("ทิ้ง", "สะดุด"):
                 print(f"  ที่ทิ้ง: {row['raw']}")
     rows = [row for result in results for row in result]
     used = sum(row["answer"].source == "ai" for row in rows)

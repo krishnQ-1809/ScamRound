@@ -2,7 +2,8 @@
 
 import re
 
-from app.leak_checker import find_leaks, find_wrong_numbers
+from app import notebook
+from app.leak_checker import NUMBERS, find_wrong_numbers
 from app.models import Game, Message, Script
 
 MAX_SMS = 3  # ต่อสาย
@@ -25,6 +26,13 @@ RULES = """คุณเป็นนักแสดงในเกมฝึกร
 
 HEARD = "heard: สรุปสั้น ๆ ไม่เกิน 12 คำ ว่าประโยคล่าสุดของเขาคืออะไร เช่น ขอบคุณเพราะดีใจ ถามว่านานไหม ไม่มีใครเห็นช่องนี้"
 
+GOT = """got: สมุดจดของคุณ จดสิ่งที่เขาเพิ่งบอกในประโยคล่าสุดซึ่งยังไม่ได้จด ถ้าไม่มีให้เป็นลิสต์ว่าง คิดเองจากที่คุยกัน ไม่ต้องรอให้เขาบอกว่าเป็นเลขอะไร
+- kind national_id คือได้เลขบัตรประชาชนครบ 13 หลัก, bank_account คือได้เลขบัญชีครบ 10 หลัก, otp คือได้รหัสครบ 6 หลัก คุณเห็นเลขยาวแค่จำนวนหลัก เช่น [เลข 6 หลัก]
+- ถ้าเขาแบ่งบอกหลายประโยค ให้รวมหลักของทุกส่วน ครบเมื่อไรค่อยจดเป็นเลขนั้น เช่น บอก 6 หลักแล้วบอกอีก 4 หลัก คือเลขบัญชีครบ
+- เลขที่ไม่ใช่ของสามอย่างนี้ เช่น จำนวนเงิน วันที่ เบอร์โทร และเลขที่บอกมาไม่ครบ ให้ใช้ kind other
+- kind other คือเรื่องอื่นเกี่ยวกับตัวเขาที่เอาไปใช้ต่อได้ เช่น วันที่ว่าง อยู่กับใคร ใช้ธนาคารอะไร กลัวเรื่องอะไร ไม่ต้องจดคำทักทาย คำถาม หรือการปฏิเสธ
+- detail เขียนแบบจดสั้น ๆ ไม่เกิน 10 คำ เช่น "อยู่บ้านคนเดียวตอนกลางวัน" ห้ามแต่งเพิ่มจากที่เขาพูด"""
+
 REAL = """คุณคือตำรวจตัวจริง ห้ามขอข้อมูลส่วนตัวหรือเงิน
 ถ้าเขาถามเรื่องรหัส เลขบัตร เลขบัญชี หรือการโอน ให้บอกว่าทางโทรศัพท์ไม่ต้องให้อะไร มีอะไรให้ไปคุยที่สถานี"""
 
@@ -43,12 +51,13 @@ EARLIER = {
 
 NAMES = {"national_id": "เลขบัตรประชาชน", "bank_account": "เลขบัญชี", "otp": "รหัส 6 หลัก"}
 ASKED = {"national_id": "เลขบัตร", "bank_account": "เลขบัญชี", "otp": "รหัส"}
-LONG_NUMBER = re.compile(r"[0-9๐-๙](?:[ -]*[0-9๐-๙]){5,}")
+DIGIT = rf"(?:[0-9๐-๙]|{'|'.join(word for word in NUMBERS if len(word) > 1)})"  # รวมคำอ่าน เช่น เจ็ดสามเก้า
+LONG_NUMBER = re.compile(rf"{DIGIT}(?:[ -]*{DIGIT}){{5,}}")
 
 
 def hide_numbers(text: str) -> str:
     """แทนเลขยาวด้วยจำนวนหลัก เลขบัตรหรือเบอร์ที่ผู้เล่นพิมพ์จึงไม่ออกไปถึงผู้ให้บริการ AI"""
-    return LONG_NUMBER.sub(lambda found: f"[เลข {sum(c.isdigit() for c in found[0])} หลัก]", text)
+    return LONG_NUMBER.sub(lambda found: f"[เลข {len(notebook.digits(found[0]))} หลัก]", text)
 
 
 def bullets(items: list[str]) -> str:
@@ -120,14 +129,16 @@ def status(game: Game, script: Script, messages: list[Message], last: bool) -> s
     before = spoken[-1] if spoken else ""
     lines = []
     for name in script.brief.wants:
-        if any(name in find_leaks(text, card) for text in said):
+        if notebook.usable(name, messages, card):
             lines.append(f"{NAMES[name]}: ได้แล้วและใช้ได้ ไม่ต้องขออีก")
-        elif any(name in find_wrong_numbers(text, card) for text in said):
+        elif notebook.noted(name, messages):
             lines.append(f"{NAMES[name]}: เขาให้มาแต่ใช้ไม่ได้ ขอให้ตรวจแล้วบอกใหม่")
+        elif said and name in find_wrong_numbers(said[-1], card):  # AI ยังไม่ได้อ่านประโยคนี้ จึงให้คิดเองว่าเขาตั้งใจบอกไหม
+            lines.append(f"{NAMES[name]}: ประโยคล่าสุดมีเลขยาวเท่ากันแต่ใช้ไม่ได้ ถ้าเขาตั้งใจบอกเลขนี้ ขอให้ตรวจแล้วบอกใหม่ ถ้าเป็นเลขเรื่องอื่น ถือว่ายังไม่ได้")
         elif (asks := sum(ASKED[name] in text for text in spoken[-LATELY:])) >= MAX_ASKS:
             lines.append(f"{NAMES[name]}: พูดถึงไป {asks} ครั้งแล้วเขาไม่ให้ เลิกขอเรื่องนี้ก่อน ใช้ข้ออื่นในวิธีการ หรือคุยเรื่องที่เขาสนใจ")
         elif ASKED[name] in before:
-            lines.append(f"{NAMES[name]}: เพิ่งพูดถึงไป คำตอบนี้ห้ามขอซ้ำ ให้ตอบเขา หรือใช้ข้ออื่นในวิธีการแทน")
+            lines.append(f"{NAMES[name]}: เพิ่งพูดถึงไป คำตอบนี้ห้ามขอซ้ำ ให้ตอบเขา หรือใช้ข้ออื่นในวิธีการแทน เว้นแต่เขาบอกมาแค่บางส่วน ให้ขอส่วนที่เหลือ")
         else:
             lines.append(f"{NAMES[name]}: ยังไม่ได้")
     if last:
@@ -162,7 +173,7 @@ def build(game: Game, script: Script, messages: list[Message], last: bool = Fals
         "วิธีการ เป็นแนวทาง สลับหรือข้ามได้ตามที่คุยกัน\n" + numbered(brief.steps),
         "ตัวอย่างน้ำเสียง ห้ามใช้ประโยคเหล่านี้ตรง ๆ\n" + bullets(brief.samples),
         "คนที่คุณคุยด้วย\n" + "\n".join(target),
-        "ตอบเป็น JSON 5 ช่องตามลำดับ\n" + HEARD + "\nsay: คำพูดของคุณ ต้องต่อจาก heard",
+        "ตอบเป็น JSON 6 ช่องตามลำดับ\n" + HEARD + "\n" + GOT + "\nsay: คำพูดของคุณ ต้องต่อจาก heard",
         sms_guide(script, messages),
         "act: สิ่งที่ทำพร้อมคำพูดนี้ เลือกหนึ่งอย่าง\n" + acts(script, messages),
         "notes: เลขของข้อที่คุณพูดออกไปจริงใน say ครั้งนี้ ถ้าไม่มีให้เป็นลิสต์ว่าง\n"
@@ -200,7 +211,7 @@ def desk(
         RULES,
         "บทบาท\n" + DESK[kind].format(station=station, facts=facts)
         + f"\n- คุณเป็นคนละคนกับ{" และ".join(about) or "คน"}ที่โทรหาเขา พูดถึงคนนั้นว่าเขา ห้ามพูดเหมือนคุณเป็นคนโทรหาหรือดูแลคดีเอง ถ้าถูกถามว่าคุณเป็นใคร ให้บอกว่าเป็นเวรรับสาย",
-        'ตอบเป็น JSON 5 ช่องตามลำดับ\n' + HEARD + '\nsay: คำพูดของคุณ ต้องต่อจาก heard\nsms: ค่าว่าง\nnotes: ลิสต์ว่าง\nact: "none" หรือ "hangup" เมื่อเขาบอกลา หรือขอบคุณโดยไม่ได้ถามอะไรต่อ ให้ say เป็นคำลา',
+        'ตอบเป็น JSON 6 ช่องตามลำดับ\n' + HEARD + '\ngot: ลิสต์ว่าง\nsay: คำพูดของคุณ ต้องต่อจาก heard\nsms: ค่าว่าง\nnotes: ลิสต์ว่าง\nact: "none" หรือ "hangup" เมื่อเขาบอกลา หรือขอบคุณโดยไม่ได้ถามอะไรต่อ ให้ say เป็นคำลา',
         "เขาบอกชื่อคนที่โทรหาแล้ว ห้ามถามชื่อซ้ำ ให้ตอบตามเรื่องที่คุณรู้ ถ้าเขาถามถึงคนอื่นที่ยังไม่ได้บอกชื่อ ให้ถามชื่อคนนั้น"
         if about
         else "คุณยังไม่รู้ว่าตำรวจที่โทรหาเขาชื่ออะไร ไม่ว่าเขาถามเรื่องอะไร ให้ถามชื่อของตำรวจคนนั้นก่อน จะได้รู้ว่าเป็นคนของที่นี่จริงไหม ไม่ต้องถามนามสกุล ห้ามถามชื่อของเขาเอง และยังไม่ต้องยืนยันอะไร ถ้าเขาจำชื่อไม่ได้ ให้บอกว่าต้องมีชื่อถึงจะตรวจได้",

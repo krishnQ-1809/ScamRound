@@ -9,9 +9,9 @@ from difflib import SequenceMatcher
 import httpx
 from pydantic import BaseModel, ValidationError
 
-from app import prompt
+from app import notebook, prompt
 from app.leak_checker import normalize_digits
-from app.models import Act, Game, Kind, Message, Reply, Script, Sms
+from app.models import Act, Game, Idea, Kind, Message, Reply, Script, Sms
 
 log = logging.getLogger(__name__)
 
@@ -77,6 +77,7 @@ class Spoken(BaseModel):
     """คำตอบของ AI หนึ่งครั้ง ลำดับช่องมีผล: ให้สรุปสิ่งที่ผู้เล่นเพิ่งพูดก่อนคิดคำตอบ"""
 
     heard: str
+    got: list[Idea]
     say: str
     sms: str
     act: Act
@@ -154,7 +155,7 @@ def remember(message: Message) -> Message:
     """บทสนทนาแบบที่ส่งให้ AI ฝั่ง AI เป็น JSON จะได้จำได้ว่าทำอะไรไปแล้ว"""
     text = prompt.hide_numbers(message.text)
     if message.role == "officer":
-        said = Spoken(heard="", say=text, sms=message.wrote, act=message.act, notes=message.notes)
+        said = Spoken(heard="", got=message.got, say=text, sms=message.wrote, act=message.act, notes=message.notes)
         text = said.model_dump_json(exclude={"heard"})
     elif message.held:
         text = f"(พักสายคุณไปครู่หนึ่งแล้วกลับมา) {text}"
@@ -276,6 +277,7 @@ def reply(game: Game, call_index: int, messages: list[Message], generate: Genera
         source="ai",
         act=act,
         notes=sorted(notes),
+        got=notebook.keep(answer.got, messages, game.persona.card),
         wrote=answer.sms if sms else "",
         sms=[sms] if sms else [],
         transfer=script.transfer if act == "transfer" else None,

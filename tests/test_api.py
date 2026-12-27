@@ -213,7 +213,7 @@ def test_an_edited_file_is_sent_again_even_when_size_and_date_are_the_same(tmp_p
     assert sent == [(200, "ScamDrill"), (200, "ScamRound")]
 
 
-HEARD = '{"heard": "ทักทาย", "say": "ได้ยินแล้ว", "sms": "", "act": "none", "notes": []}'
+HEARD = '{"heard": "ทักทาย", "got": [], "say": "ได้ยินแล้ว", "sms": "", "act": "none", "notes": []}'
 
 
 def ask_ai(game: dict, **headers):

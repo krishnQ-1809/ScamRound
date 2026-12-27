@@ -29,8 +29,8 @@ def talk(game, *said: str) -> list[Message]:
     return messages[:-1]
 
 
-def spoken(say: str, act: str = "none", notes: list[int] = [], sms: str = "") -> str:
-    return json.dumps({"heard": "เขารับสาย", "say": say, "sms": sms, "act": act, "notes": notes}, ensure_ascii=False)
+def spoken(say: str, act: str = "none", notes: list[int] = [], sms: str = "", got: list[dict] = []) -> str:
+    return json.dumps({"heard": "เขารับสาย", "got": got, "say": say, "sms": sms, "act": act, "notes": notes}, ensure_ascii=False)
 
 
 def play(game, said: list[str], generate):
@@ -40,7 +40,7 @@ def play(game, said: list[str], generate):
         messages.append(Message(role="player", text=text))
         answer = reply(game, 0, messages, generate)
         answers.append(answer)
-        messages.append(Message(role="officer", text=answer.text, act=answer.act, notes=answer.notes, wrote=answer.wrote))
+        messages.append(Message(role="officer", text=answer.text, act=answer.act, notes=answer.notes, got=answer.got, wrote=answer.wrote))
     return messages, answers
 
 
@@ -321,7 +321,7 @@ def test_ai_sees_what_it_already_did():
     play(game, ["ค่ะ", "ค่ะ"], lambda brief, history: seen.append((brief, history)) or next(answers))
     assert "transfer: เปิดหน้าโอนเงิน 450" in seen[0][0] and "transfer: เปิดหน้าโอนเงินให้เขาแล้ว" in seen[1][0]
     assert 'ส่งไปแล้ว ไม่ต้องส่งซ้ำ: "ถึงคุณ"' in seen[1][0]
-    assert json.loads(seen[1][1][2].text) == {"say": "ครับ", "sms": "ถึงคุณ", "act": "transfer", "notes": [1, 3]}
+    assert json.loads(seen[1][1][2].text) == {"got": [], "say": "ครับ", "sms": "ถึงคุณ", "act": "transfer", "notes": [1, 3]}
 
 
 def test_clues_quote_what_the_ai_really_said():
@@ -444,7 +444,7 @@ def test_scammer_knows_what_it_already_got():
     game = game_of("fake_refund")
     assert "เลขบัญชี: ยังไม่ได้" in brief_of(game, "ใครคะ")
     brief = brief_of(game, f"บัญชี {game.persona.card.bank_account}", "รหัส 111111")
-    assert "เลขบัญชี: ได้แล้ว" in brief and "รหัส 6 หลัก: เขาให้มาแต่ใช้ไม่ได้" in brief
+    assert "เลขบัญชี: ได้แล้ว" in brief and "รหัส 6 หลัก: ประโยคล่าสุดมีเลขยาวเท่ากันแต่ใช้ไม่ได้" in brief
     assert "ได้แล้ว" not in brief_of(game_of("real_received"), f"บัญชี {game.persona.card.bank_account}")
 
 
@@ -552,7 +552,7 @@ def test_gemini_request_and_answer():
     assert generate("ใบบท", messages) == "ครับผม"
     body = json.loads(seen[0].content)
     assert body["model"] == "some-model" and body["store"] is False and body["system_instruction"] == "ใบบท"
-    assert set(body["response_format"]["schema"]["required"]) == {"heard", "say", "sms", "act", "notes"}
+    assert set(body["response_format"]["schema"]["required"]) == {"heard", "got", "say", "sms", "act", "notes"}
     assert [item["type"] for item in body["input"]] == ["user_input", "model_output", "user_input"]
     assert body["input"][-1]["content"][0]["text"] == "ใครคะ"
     assert seen[0].headers["x-goog-api-key"] == "key" and "key" not in str(seen[0].url)

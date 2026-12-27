@@ -270,11 +270,11 @@ export function reduce(state, action) {
 
     case "replied": {
       if (!state.pending || action.callIndex !== state.callIndex) return state;
-      const { text, source, act, notes, wrote, transfer, ended } = action.reply;
+      const { text, source, act, notes, got, wrote, transfer, ended } = action.reply;
       return {
         ...state,
         records: updateRecord(state, ({ messages, scripted }) => ({
-          messages: [...messages, { role: "officer", text, act, notes, wrote }],
+          messages: [...messages, { role: "officer", text, act, notes, got, wrote }],
           scripted: scripted + (source === "script" ? 1 : 0),
         })),
         draft: source === "noise" && !state.draft ? lastSaid(state.records[state.callIndex].messages) : state.draft,

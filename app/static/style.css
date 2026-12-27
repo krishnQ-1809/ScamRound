@@ -620,6 +620,16 @@ blockquote + .note { margin-top: 16px; }
 .answers .note p { margin: 4px 0 0; color: var(--white); }
 .answers blockquote { margin: 0 0 14px 10px; font-size: clamp(20px, 1.9vw, 28px); font-weight: 700; line-height: 1.75; }
 .summary blockquote span { margin-left: -10px; background: var(--white); color: #050809; }
+/* หน้าสมุดฉีก เส้นบรรทัดห่างเท่ากับความสูงของตัวหนังสือ */
+.notebook { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 24px; align-items: start; }
+.notebook article { --line: 34px; min-height: calc(var(--line) * 8); padding: var(--line) 14px var(--line) 38px; font-size: 17px; line-height: var(--line); color: #1c2a4a; background: linear-gradient(90deg, transparent 27px, #d98078 27px 28px, transparent 28px), repeating-linear-gradient(#0000 0 calc(var(--line) - 1px), #b9c6d6 calc(var(--line) - 1px) var(--line)), #f3efe2; clip-path: polygon(0 6px, 4% 0, 9% 7px, 15% 1px, 22% 6px, 29% 0, 37% 7px, 44% 2px, 52% 7px, 60% 1px, 67% 6px, 75% 0, 82% 7px, 89% 1px, 95% 6px, 100% 0, 100% 100%, 0 100%); }
+.notebook h3 { font-size: 17px; line-height: var(--line); }
+.answers .notebook ul { display: block; }
+.notebook small { display: block; font-size: 14px; line-height: var(--line); }
+.notebook .got { color: #a3160f; font-weight: 700; }
+.notebook .got span { padding: 1px 9px; margin-left: -9px; border: 2px solid; border-radius: 50% 46% 52% 48% / 60% 50% 58% 52%; }
+.notebook .useless span { text-decoration: line-through 2px; }
+.notebook .useless, .notebook .blank { color: #5a6070; }
 .answers .advice { font-size: clamp(20px, 1.9vw, 28px); font-weight: 700; line-height: 1.6; color: var(--white); }
 .answers .cut { margin-top: 20px; }
 /* ไอคอนกลับหน้าหลัก ลอยอยู่มุมขวาบนตลอดช่วงเฉลย */
@@ -688,6 +698,7 @@ blockquote + .note { margin-top: 16px; }
   .answers .to-intro { top: 14px; height: 48px; margin-bottom: -24px; font-size: 16px; }
   .answers section { grid-template-columns: minmax(0, 1fr); gap: 20px; padding: 44px 0; }
   .answers h2 { font-size: 24px; }
+  .notebook article { min-height: 0; }
   .safe { width: 100%; }
 }
 

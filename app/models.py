@@ -184,15 +184,29 @@ class Game(BaseModel):
     callback: str  # เบอร์ที่โจรส่งมาให้โทรเช็ก
 
 
+class Idea(BaseModel):
+    """สิ่งที่ AI คิดว่าได้จากผู้เล่น ชื่อเลขตรงกับช่องใน Card"""
+
+    kind: Literal["national_id", "bank_account", "otp", "other"]
+    detail: str
+
+
+class Gain(Idea):
+    """หนึ่งบรรทัดในสมุดจดของคนโทร หน้าเว็บส่งกลับมาได้ จึงต้องจำกัดความยาว"""
+
+    detail: Annotated[str, Field(max_length=60)]
+
+
 class Message(BaseModel):
     role: Literal["player", "officer"]
     text: Annotated[str, Field(max_length=1000)]
     flagged: bool = False  # ผู้เล่นรู้สึกว่าประโยคนี้แปลก
     held: bool = False  # ผู้เล่นเพิ่งกลับมาหลังพักสายไปโทรเบอร์อื่น
-    # เซิร์ฟเวอร์ไม่จำอะไร หน้าเว็บจึงส่งสามช่องนี้กลับมาพร้อมบทสนทนา
+    # เซิร์ฟเวอร์ไม่จำอะไร หน้าเว็บจึงส่งสี่ช่องนี้กลับมาพร้อมบทสนทนา
     act: Act = "none"
     wrote: Annotated[str, Field(max_length=300)] = ""  # SMS ที่ AI ส่งพร้อมข้อความนี้ ตามที่ AI เขียน
     notes: Annotated[list[int], Field(max_length=5)] = []  # ลำดับจุดสังเกตที่พูดในข้อความนี้ นับจาก 1
+    got: Annotated[list[Gain], Field(max_length=5)] = []  # สิ่งที่คนโทรจดได้จากคำพูดล่าสุดของผู้เล่น
 
 
 class Reply(BaseModel):
@@ -200,6 +214,7 @@ class Reply(BaseModel):
     source: Literal["ai", "script", "noise"]  # noise คือ AI สะดุด คนในสายขอให้พูดใหม่
     act: Act = "none"
     notes: list[int] = []
+    got: list[Gain] = []
     wrote: str = ""
     sms: list[Sms] = []
     transfer: Transfer | None = None
@@ -259,12 +274,19 @@ class Slip(BaseModel):
     wrong: list[str]  # จำนวนหลักตรง แต่ไม่ใช่เลขจริง
 
 
+class Jotted(Gain):
+    """บรรทัดในสมุดจดที่เปิดให้ดูตอนจบ"""
+
+    usable: bool  # เลขตรงกับบัตรจริง
+
+
 class CallResult(BaseModel):
     kind: Kind
     correct: bool
     clues: list[Clue]
     doubted: list[str]  # ประโยคที่ผู้เล่นปักธง แต่ไม่ใช่จุดที่เกมเฉลย
     slips: list[Slip]
+    notebook: list[Jotted]
     station_says: str  # ถ้าโทรถามสถานี เขาจะตอบว่าอะไร
 
 

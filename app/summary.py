@@ -2,8 +2,9 @@
 
 import re
 
+from app import notebook
 from app.leak_checker import find_leaks, find_wrong_numbers
-from app.models import CallRecord, CallResult, Card, Clue, Game, Message, Script, Slip, Summary
+from app.models import CallRecord, CallResult, Card, Clue, Game, Jotted, Message, Script, Slip, Summary
 from app.officer import NOISES, heard_only
 
 
@@ -14,13 +15,31 @@ def find_slips(messages: list[Message], card: Card) -> list[Slip]:
     """
     said = [message for message in messages if message.role == "player"]
     lost = {name for message in said for name in find_leaks(message.text, card)}
-    slips = []
+    # เลขที่แบ่งบอกหลายข้อความ AI จดว่าได้ครบ และโค้ดต่อแล้วตรงกับบัตร
+    split = {name: found for name in ("national_id", "bank_account", "otp") if name not in lost and (found := notebook.pieces(name, messages, card))}
+    parts = {text for texts in split.values() for text in texts}
+    lost |= set(split)
+    slips = [Slip(text=" … ".join(texts), leaked=[name], wrong=[]) for name, texts in split.items()]
     for message in said:
         leaked = find_leaks(message.text, card)
-        wrong = [name for name in find_wrong_numbers(message.text, card) if name not in lost]
+        wrong = [name for name in find_wrong_numbers(message.text, card) if name not in lost and message.text not in parts]
         if leaked or wrong:
             slips.append(Slip(text=message.text, leaked=leaked, wrong=wrong))
     return slips
+
+
+def open_notebook(messages: list[Message], card: Card) -> list[Jotted]:
+    """สมุดจดของคนโทรทั้งสาย เลขเดิมที่จดหลายครั้งเหลือบรรทัดเดียว เลขที่ AI ลืมจดแต่โค้ดเห็น เติมไว้ท้ายสุด"""
+    lines = {}
+    for gain in (gain for message in messages for gain in message.got):
+        number = gain.kind != "other"
+        lines[gain.kind if number else gain.detail] = Jotted(
+            **gain.model_dump(), usable=number and notebook.usable(gain.kind, messages, card)
+        )
+    for text in notebook.said_by_player(messages):
+        for name in find_leaks(text, card):
+            lines.setdefault(name, Jotted(kind=name, detail="", usable=True))
+    return list(lines.values())
 
 
 def lines_of(clue: Clue, number: int, heard: list[Message]) -> list[Message]:
@@ -70,6 +89,7 @@ def build(game: Game, records: list[CallRecord]) -> Summary:
                 clues=clues,
                 doubted=doubted,
                 slips=find_slips(heard_by_scammer(game, record), game.persona.card),
+                notebook=open_notebook(heard_only(record.messages), game.persona.card),
                 station_says=call.script.dial["official"],
             )
         )

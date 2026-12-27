@@ -764,6 +764,20 @@ function slipsSection(slips) {
       : el("p", {}, "ไม่พบเลขบัตรประชาชน เลขบัญชี หรือรหัส OTP ครบชุดในสิ่งที่คุณพิมพ์"));
 }
 
+// สิ่งที่ AI ฝั่งคนโทรจดไว้เองระหว่างคุย เลขที่ตรงกับบัตรโดนวง เลขที่ใช้ไม่ได้โดนขีดฆ่า
+function notebookSection(calls) {
+  const line = (caller, { kind, detail, usable }) => {
+    if (kind === "other") return el("li", {}, detail);
+    const [mark, about] = caller === "real" ? ["", "เขาไม่ได้ขอ แต่คุณบอกไป"] : usable ? ["got", "ใช้ได้จริง"] : ["useless", "ลองแล้วใช้ไม่ได้"];
+    return el("li", { class: mark }, el("span", {}, SECRETS[kind][0]), el("small", {}, about));
+  };
+  return el("section", {},
+    el("h2", {}, "แอบเปิดสมุดจดของคนโทร"),
+    el("div", { class: "notebook" }, ...calls.map(({ kind, notebook }, index) => el("article", {},
+      el("h3", {}, `สายที่ ${index + 1} ตำรวจ${kind === "fake" ? "ปลอม" : "จริง"}`),
+      el("ul", {}, ...(notebook.length ? notebook.map((item) => line(kind, item)) : [el("li", { class: "blank" }, "หน้านี้ว่างเปล่า")]))))));
+}
+
 // บอกตอนจบเท่านั้น ถ้าบอกระหว่างสายจะใบ้คำตอบ เพราะคำตอบของตัวจริงโดนคัดออกบ่อยกว่า
 function aiSection(records) {
   const replies = records.flatMap(({ messages, dials }) => [messages, ...dials.map((dial) => dial.messages)])
@@ -774,7 +788,7 @@ function aiSection(records) {
     el("p", {}, scripted
       ? `มี ${scripted} จาก ${replies} คำตอบที่มาจากบทที่เขียนไว้ เพราะ AI ไม่ว่างหรือตอบแบบที่ใช้ในเกมไม่ได้`
       : "ไม่มีคำตอบที่มาจากบทที่เขียนไว้"),
-    el("p", {}, "จุดสังเกตในเฉลยหาจากคำที่เขาพูด และจากที่ AI จดไว้ อาจตกหรือผิดได้"));
+    el("p", {}, "จุดสังเกตในเฉลยหาจากคำที่เขาพูด และจากที่ AI จดไว้ สมุดจดของคนโทรก็เป็นสิ่งที่ AI เข้าใจเอง ทั้งสองอย่างอาจตกหรือผิดได้"));
 }
 
 function summaryPage() {
@@ -809,6 +823,7 @@ function summaryPage() {
         doubtedNote(doubted, kind),
         ...actions.map(([what, why, tone]) => note(tone, what, ...[why].flat()))))),
     slipsSection(slips),
+    notebookSection(summary.calls),
     aiSection(records),
     el("section", {},
       el("h2", {}, "ในชีวิตจริง"),
