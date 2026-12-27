@@ -454,7 +454,7 @@ const VIEWS = {
     const thought = (label, text) => el("p", {}, el("small", {}, label), `"${text}"`);
     const view = appPage(bar(seller, { back: "thread" }),
       el("p", { class: "closed" }, "ร้านนี้ปิดไปแล้ว หน้านี้คือที่คุณบันทึกไว้"),
-      el("div", { class: "photo" }, avatar(seller), el("span", {}, `ลด ${Math.round(100 - (lost / was) * 100)}%`)),
+      el("div", { class: "shop-photo" }, avatar(seller), el("span", {}, `ลด ${Math.round(100 - (lost / was) * 100)}%`)),
       el("div", { class: "goods" },
         el("p", { class: "price" }, el("b", {}, `${lost.toLocaleString("en-US")} บาท`), " ", el("s", {}, was.toLocaleString("en-US"))),
         el("h3", {}, item),
@@ -463,7 +463,7 @@ const VIEWS = {
       el("div", { class: "reviews" }, el("h3", {}, `รีวิว ${reviews.length}`),
         ...reviews.map(({ name, text }) => el("div", {}, el("b", {}, name), el("span", { class: "stars", role: "img", label: "5 ดาว" }, "★★★★★"), el("p", {}, text)))),
       el("div", { class: "thoughts" }, thought("ตอนกดซื้อ", then), thought("ตอนนี้", now)));
-    view[0].querySelector(".photo").style.setProperty("--shop", color);
+    view[0].querySelector(".shop-photo").style.setProperty("--shop", color);
     return view;
   },
 

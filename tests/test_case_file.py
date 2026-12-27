@@ -1,5 +1,8 @@
 """ตำรวจจริงถามเรื่องคดี ผู้เล่นหาคำตอบในมือถือ แล้วเห็นแฟ้มคดีตอนจบ"""
 
+import re
+from pathlib import Path
+
 import pytest
 
 from app.games import ORDERS, PERSONAS, SCRIPTS, TEMPERS, find_game
@@ -158,3 +161,9 @@ def test_asking_twice_in_a_row_is_noticed_unless_the_player_needs_it(player, aga
     said = [Message(role="officer", text="โอนเงินไปตอนกี่โมงครับ"), Message(role="player", text=player)]
     assert nags(script, "แล้วโอนไปตอนกี่โมงนะครับ", said) is again
     assert not nags(script, "ร้านใช้ชื่ออะไรครับ", said)
+
+
+def test_the_shop_does_not_restyle_the_intro_photo():
+    """รูปหน้าแรกใช้คลาส photo กฎที่ไม่ระบุว่าอยู่ใน .scene จะไปบีบรูปนั้นด้วย"""
+    css = (Path(__file__).parents[1] / "app/static/style.css").read_text(encoding="utf-8")
+    assert not re.findall(r"^\s*\.photo\b.*", css, flags=re.M)

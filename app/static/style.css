@@ -301,9 +301,9 @@ body[data-mode="between"] .scene { display: none; }
 
 /* หน้าร้านปลอม */
 .closed { padding: 9px 18px; background: #3b3f45; color: #fff; font-size: 14px; }
-.photo { position: relative; display: grid; place-items: center; height: 210px; background: var(--shop); }
-.photo .avatar { width: 200px; height: 200px; border-radius: 0; background: none; }
-.photo span { position: absolute; right: 0; top: 16px; padding: 3px 12px; background: #c9251c; color: #fff; font-weight: 700; }
+.shop-photo { position: relative; display: grid; place-items: center; height: 210px; background: var(--shop); }
+.shop-photo .avatar { width: 200px; height: 200px; border-radius: 0; background: none; }
+.shop-photo span { position: absolute; right: 0; top: 16px; padding: 3px 12px; background: #c9251c; color: #fff; font-weight: 700; }
 .goods, .reviews { padding: 14px 18px 18px; border-bottom: 8px solid #f1f2f4; }
 .price b { font-size: 26px; color: #a8261c; }
 .price s { color: #5f6368; }
