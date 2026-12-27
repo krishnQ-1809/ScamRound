@@ -30,6 +30,23 @@ OFFICERS = {
 }
 
 
+# นิสัยเวลาเจอคนพูดกวนหรือพูดแปลก ใช้ชุดเดียวกันทั้งสองฝ่าย ไม่งั้นนิสัยจะใบ้ว่าใครปลอม
+TEMPERS = [
+    "จริงจังกับทุกเรื่อง เชื่อว่าที่เขาพูดเป็นเรื่องจริง แล้วถามรายละเอียดต่อหน้าตาเฉย",
+    "เส้นตื้น กลั้นขำไม่อยู่ ต้องขอเวลาตั้งสติ แล้วทำเสียงขรึม",
+    "ขี้งอน โดนแซวแล้วน้อยใจ ตัดพ้อสั้น ๆ แต่ยังทำงานต่อ",
+    "ชอบเล่นมุกกลับ มุกฝืดมาก แล้วขำของตัวเองคนเดียว",
+    "หิวตลอดเวลา ได้ยินอะไรก็โยงไปเรื่องของกิน",
+    "มีคำสอนของแม่สำหรับทุกเรื่อง แต่คำสอนแปลก ๆ และไม่ค่อยเข้ากับเรื่อง",
+    "ขี้ตกใจ อุทานก่อน แล้วรีบทำเสียงนิ่งเหมือนไม่มีอะไรเกิดขึ้น",
+    "ไม่ยอมแพ้ เขาเล่าเรื่องแปลกมา ต้องมีเรื่องของตัวเองที่แปลกกว่ามาทับ",
+    "ปลงกับชีวิต ทำงานมาทั้งวัน เจออะไรก็ไม่แปลกใจแล้ว",
+    "ชอบวิเคราะห์นิสัยคนจากคำพูด และเดาผิดเสมอ",
+    "ชอบยกสุภาษิต แต่จำสลับกันทุกครั้ง",
+    "อยากรู้อยากเห็น เรื่องนอกเรื่องน่าสนใจกว่างานเสมอ ต้องคอยดึงตัวเองกลับ",
+]
+
+
 def _load(name: str) -> list[dict]:
     return json.loads((CONTENT / name).read_text(encoding="utf-8"))
 
@@ -54,7 +71,7 @@ ORDERS = {
 }
 
 
-def fill(item: dict, persona: Persona, caller: str, callback: str, officer: str) -> Script:
+def fill(item: dict, persona: Persona, caller: str, callback: str, officer: str, temper: str) -> Script:
     """แทน {ช่องว่าง} ในบทด้วยข้อมูลของตัวละครและคนโทร"""
     pull = persona.pulls.get(item["id"])
     values = {
@@ -75,7 +92,7 @@ def fill(item: dict, persona: Persona, caller: str, callback: str, officer: str)
     text = json.dumps(item, ensure_ascii=False)
     for name, value in values.items():
         text = text.replace("{" + name + "}", value)
-    return Script(caller=caller, officer=officer, **json.loads(text))
+    return Script(caller=caller, officer=officer, temper=temper, **json.loads(text))
 
 
 def find_game(game_id: str) -> Game | None:
@@ -89,10 +106,10 @@ def find_game(game_id: str) -> Game | None:
     # เริ่มที่ 3000 เพราะเบอร์สถานีจริงลงท้าย 2222
     *callers, callback = (f"0X-XXX-{n}" for n in pick.sample(range(3000, 10000), CALLS + 1))
     calls = []
-    for name, caller in zip(ORDERS[number], callers, strict=True):
+    for name, caller, temper in zip(ORDERS[number], callers, pick.sample(TEMPERS, CALLS), strict=True):
         item = SCRIPTS[name]
         officer = names[item["voice"]].pop()
-        calls.append(Call(script=fill(item, persona, caller, callback, officer)))
+        calls.append(Call(script=fill(item, persona, caller, callback, officer, temper)))
     return Game(id=game_id, persona=persona, calls=calls, callback=callback)
 
 

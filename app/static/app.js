@@ -243,8 +243,8 @@ const LOGOS = {
 };
 // รูปโปรไฟล์ของคนรู้จัก ชื่อไฟล์คือ id ตัวละคร กับลำดับใน contacts
 function avatar(name) {
-  const { id, contacts } = state.game.phone;
-  const file = contacts.includes(name) ? `${id}-${contacts.indexOf(name)}` : `org-${LOGOS[name] ?? "police"}`;
+  const { id, contacts, seller } = state.game.phone;
+  const file = name === seller ? `${id}-shop` : contacts.includes(name) ? `${id}-${contacts.indexOf(name)}` : `org-${LOGOS[name] ?? "police"}`;
   return el("img", { class: "avatar", src: `photos/${file}.svg`, alt: "" });
 }
 
@@ -426,8 +426,13 @@ const VIEWS = {
         return [...stamp, first ? avatar(thread) : null, el("p", { class: mine ? "mine" : "" }, text), ...(number ? [dialButton(number)] : [])];
       });
     const [view] = appPage(bar(thread, { before: avatar(thread), back: "messages" }), el("div", { class: "chat" }, ...bubbles));
-    const { contacts, friends } = state.game.phone;
-    if (!contacts.includes(thread)) view.append(el("p", { class: "noreply" }, "ผู้ส่งนี้ไม่รับข้อความตอบกลับ"));
+    const { contacts, friends, seller, shop, lost } = state.game.phone;
+    if (thread === seller) {
+      view.querySelector(".bar").after(el("button", { type: "button", class: "product", on: ["click", () => open("shop")] },
+        avatar(seller), el("b", {}, shop.item), el("span", {}, `${lost.toLocaleString("en-US")} บาท`), el("u", {}, "ดูหน้าร้าน")));
+    }
+    if (thread === seller) view.append(el("p", { class: "noreply" }, "คนขายบล็อกคุณแล้ว ส่งข้อความต่อไม่ได้"));
+    else if (!contacts.includes(thread)) view.append(el("p", { class: "noreply" }, "ผู้ส่งนี้ไม่รับข้อความตอบกลับ"));
     else if (friends[thread]) {
       const beats = openBeats(state, thread);
       if (state.typing[thread]) view.append(el("p", { class: "noreply" }, `${thread}กำลังพิมพ์...`));
@@ -440,6 +445,26 @@ const VIEWS = {
       }
     }
     return [view];
+  },
+
+  // หน้าร้านที่เขาหลงซื้อ เปิดจากแชตกับคนขาย
+  shop() {
+    const { seller, shop, lost } = state.game.phone;
+    const { color, item, was, opened, about, reviews, then, now } = shop;
+    const thought = (label, text) => el("p", {}, el("small", {}, label), `"${text}"`);
+    const view = appPage(bar(seller, { back: "thread" }),
+      el("p", { class: "closed" }, "ร้านนี้ปิดไปแล้ว หน้านี้คือที่คุณบันทึกไว้"),
+      el("div", { class: "photo" }, avatar(seller), el("span", {}, `ลด ${Math.round(100 - (lost / was) * 100)}%`)),
+      el("div", { class: "goods" },
+        el("p", { class: "price" }, el("b", {}, `${lost.toLocaleString("en-US")} บาท`), " ", el("s", {}, was.toLocaleString("en-US"))),
+        el("h3", {}, item),
+        el("p", { class: "dim" }, `${opened} เหลือ 1 ชิ้น`),
+        el("ul", {}, ...about.map((text) => el("li", {}, text)))),
+      el("div", { class: "reviews" }, el("h3", {}, `รีวิว ${reviews.length}`),
+        ...reviews.map(({ name, text }) => el("div", {}, el("b", {}, name), el("span", { class: "stars", role: "img", label: "5 ดาว" }, "★★★★★"), el("p", {}, text)))),
+      el("div", { class: "thoughts" }, thought("ตอนกดซื้อ", then), thought("ตอนนี้", now)));
+    view[0].querySelector(".photo").style.setProperty("--shop", color);
+    return view;
   },
 
   bank() {
@@ -764,10 +789,46 @@ function slipsSection(slips) {
       : el("p", {}, "ไม่พบเลขบัตรประชาชน เลขบัญชี หรือรหัส OTP ครบชุดในสิ่งที่คุณพิมพ์"));
 }
 
+// เรื่องคดีที่ตำรวจจริงถาม บอกตอนจบเท่านั้น ถ้าขึ้นในแอปแจ้งความระหว่างเล่น จะรู้ทันทีว่าสายไหนจริง
+const FACTS = {
+  time: "โอนเงินตอนกี่โมง", seller: "คนขายใช้ชื่ออะไร", last_words: "คำสุดท้ายของคนขาย",
+  found: "เจอร้านนี้จากไหน", proof: "หลักฐานที่เก็บไว้", day: "วันที่จะไปให้ปากคำ",
+};
+function whereToLook({ seller, transactions, inbox }) {
+  const paid = transactions.find(({ label }) => label.endsWith(seller));
+  return {
+    time: `แอปธนาคารขึ้นว่า ${paid.time} น.`,
+    seller: `แอปธนาคารขึ้นว่า ${seller}`,
+    last_words: `ในแชตเขาพูดว่า "${inbox.find((sms) => sms.sender === seller && !sms.mine).text}"`,
+    found: "ดูได้จากข้อความแรกในแชตกับคนขาย",
+    proof: "มีรายการโอนในแอปธนาคาร และแชตกับคนขาย",
+    day: "",
+  };
+}
+function caseSection(told, phone) {
+  const { number, title } = phone.case;
+  const look = whereToLook(phone);
+  const known = told.filter(({ detail }) => detail).length;
+  return el("section", {},
+    el("h2", {}, "แฟ้มคดีของคุณ"),
+    el("div", { class: "casefile" },
+      el("header", {}, icon("case"), el("b", {}, "แจ้งความออนไลน์"), el("span", {}, number)),
+      el("h3", {}, title),
+      el("p", {}, `ตำรวจจริงได้ข้อมูลเพิ่ม ${known} จาก ${told.length} เรื่อง`),
+      el("ul", {}, ...told.map(({ name, detail }) => el("li", { class: detail ? "" : "missing" },
+        el("span", { class: "mark" }, detail ? icon("check") : null),
+        el("b", {}, FACTS[name]), el("span", {}, detail ? `เขาจดว่า ${detail}` : "ยังไม่ได้เรื่องนี้"),
+        look[name] ? el("small", {}, look[name]) : null))),
+      el("p", { class: "end" }, known < told.length
+        ? "วางสายก่อนก็ไม่ผิด เรื่องที่ยังขาดไปเล่าที่สถานีวันนัดได้"
+        : "ครบทุกเรื่อง และไม่ต้องบอกเลขสำคัญสักตัว")));
+}
+
 // สิ่งที่ AI ฝั่งคนโทรจดไว้เองระหว่างคุย เลขที่ตรงกับบัตรโดนวง เลขที่ใช้ไม่ได้โดนขีดฆ่า
 function notebookSection(calls) {
   const line = (caller, { kind, detail, usable }) => {
     if (kind === "other") return el("li", {}, detail);
+    if (FACTS[kind]) return el("li", {}, el("span", {}, FACTS[kind]), el("small", {}, detail));
     const [mark, about] = caller === "real" ? ["", "เขาไม่ได้ขอ แต่คุณบอกไป"] : usable ? ["got", "ใช้ได้จริง"] : ["useless", "ลองแล้วใช้ไม่ได้"];
     return el("li", { class: mark }, el("span", {}, SECRETS[kind][0]), el("small", {}, about));
   };
@@ -823,6 +884,7 @@ function summaryPage() {
         doubtedNote(doubted, kind),
         ...actions.map(([what, why, tone]) => note(tone, what, ...[why].flat()))))),
     slipsSection(slips),
+    caseSection(summary.calls.flatMap(({ told }) => told), game.phone),
     notebookSection(summary.calls),
     aiSection(records),
     el("section", {},

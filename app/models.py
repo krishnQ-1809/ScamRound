@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 Kind = Literal["real", "fake"]
 Act = Literal["none", "transfer", "hangup"]  # สิ่งที่คนโทรทำพร้อมคำพูด
+Fact = Literal["time", "seller", "last_words", "found", "proof", "day"]  # เรื่องคดีที่ตำรวจจริงถาม ไม่ใช่ความลับ
 
 MAX_MESSAGES = 81  # ประโยคเปิด 1 และคุยกันฝั่งละ 40
 
@@ -95,6 +96,24 @@ class Friend(BaseModel):
     beats: list[Beat]
 
 
+class Comment(BaseModel):
+    name: str
+    text: str
+
+
+class Shop(BaseModel):
+    """หน้าร้านปลอมที่ตัวละครซื้อของ มีจุดที่น่าสะดุดปนอยู่ในมุก ราคาขายคือ lost ของตัวละคร"""
+
+    color: str
+    item: str
+    was: int  # ราคาเต็มที่ร้านอ้าง
+    opened: str
+    about: list[str]
+    reviews: list[Comment]
+    then: str  # ตอนกดซื้อคิดอะไร
+    now: str  # ตอนนี้คิดอะไร
+
+
 class Persona(BaseModel):
     id: str
     nick: str
@@ -107,6 +126,9 @@ class Persona(BaseModel):
     hook: str  # ข่าวดีที่ตัวปลอมใช้เปิดเรื่อง
     you: str  # คนโทรใช้แทนคำว่า "คุณ"
     pulls: dict[str, Pull]  # รหัสบทของโจร -> ประโยคเฉพาะตัว
+    shop: "Shop"
+    seller: str  # คนขายที่โกงเขา ตรงกับชื่อผู้ส่งใน inbox และชื่อผู้รับในแอปธนาคาร
+    quirks: dict[str, str]  # รหัสบทของตำรวจจริง -> เรื่องของตำรวจคนนั้น ที่ไปเข้ากับตัวละครพอดี
     card: Card
     profile: Profile
     story: list[str]
@@ -154,6 +176,7 @@ class Brief(BaseModel):
     doubt: str  # ทำอย่างไรเมื่อโดนสงสัย
     end: str  # วางสายเมื่อไร
     wants: list[Literal["national_id", "bank_account", "otp"]]  # ข้อมูลที่อยากได้
+    asks: list[Fact] = []  # เรื่องคดีที่ต้องถามให้ครบ มีเฉพาะตัวจริง
     sms: str  # แนะว่า SMS แบบไหนมีประโยชน์กับบทนี้
 
 
@@ -163,6 +186,7 @@ class Script(BaseModel):
     brief: Brief
     caller: str
     officer: str  # ชื่อที่คนโทรใช้
+    temper: str  # นิสัยเวลาเจอคนกวน สุ่มโดยไม่ดูว่าจริงหรือปลอม
     opener: str
     earlier: str  # ตอบเมื่อผู้เล่นบอกว่ามีคนโทรมาก่อนแล้ว ใช้ในบทสำรอง
     fallback: list[str]
@@ -187,7 +211,7 @@ class Game(BaseModel):
 class Idea(BaseModel):
     """สิ่งที่ AI คิดว่าได้จากผู้เล่น ชื่อเลขตรงกับช่องใน Card"""
 
-    kind: Literal["national_id", "bank_account", "otp", "other"]
+    kind: Literal["national_id", "bank_account", "otp", "other", Fact]
     detail: str
 
 
@@ -239,11 +263,6 @@ class Part(BaseModel):
     text: str
 
 
-class Comment(BaseModel):
-    name: str
-    text: str
-
-
 class Page(BaseModel):
     """หน้าเว็บจำลองที่เปิดอ่านได้ในมือถือ ช่องที่ว่างคือหน้านั้นไม่มีส่วนนี้"""
 
@@ -280,6 +299,13 @@ class Jotted(Gain):
     usable: bool  # เลขตรงกับบัตรจริง
 
 
+class Told(BaseModel):
+    """เรื่องคดีหนึ่งเรื่องที่ตำรวจจริงถาม ว่างคือเขายังไม่ได้คำตอบ"""
+
+    name: Fact
+    detail: str = ""
+
+
 class CallResult(BaseModel):
     kind: Kind
     correct: bool
@@ -287,6 +313,7 @@ class CallResult(BaseModel):
     doubted: list[str]  # ประโยคที่ผู้เล่นปักธง แต่ไม่ใช่จุดที่เกมเฉลย
     slips: list[Slip]
     notebook: list[Jotted]
+    told: list[Told]
     station_says: str  # ถ้าโทรถามสถานี เขาจะตอบว่าอะไร
 
 

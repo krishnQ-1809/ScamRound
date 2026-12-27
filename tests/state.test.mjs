@@ -465,3 +465,17 @@ test("search suggestions follow what the caller said, without telling who he is"
   assert.equal(run(s, { type: "open", screen: "search", fresh: true }).search, null);
   assert.equal(run(s, ...nextCall).search, null);
 });
+
+test("asking when the money was sent is not asking for money", () => {
+  const game = { calls: [{ caller: "0X-XXX-1111", officer: "นภา", opener: "สวัสดีค่ะ" }], phone: { station: { name: "สภ.", phone: "0" }, inbox: [], balance: 0, transactions: [] } };
+  const heard = (text) => {
+    const state = initial(game);
+    state.records[0].messages = [{ role: "officer", text }];
+    return { money: happened(state).money, chips: suggestions(state).map(([label]) => label) };
+  };
+  for (const text of ["โอนไปตอนกี่โมงคะ", "โอนเงินไปตอนกี่โมงคะ"]) {
+    assert.equal(heard(text).money, false);
+    assert.ok(!heard(text).chips.includes("ต้องโอนก่อนไหม"));
+  }
+  assert.ok(heard("โอนเงินมาก่อนครับ").chips.includes("ต้องโอนก่อนไหม"));
+});

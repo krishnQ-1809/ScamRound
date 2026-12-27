@@ -36,6 +36,9 @@ BROKEN = re.compile(
 SECRET = r"(?:OTP|รหัส|เลขบัตร|เลขบัญชี|เลขประจำตัว|โอน)"
 SENSITIVE = re.compile(SECRET, re.IGNORECASE)
 HARMLESS = re.compile(
+    # ถามถึงการโอนที่เกิดไปแล้ว เช่น โอนไปตอนกี่โมง หลังโอนแล้วเขาพูดอะไร
+    r"(?:ตอน|เวลา|หลัง(?:จาก)?)(?:ที่)?(?:คุณ|ลุง|ยาย|ครู)?โอน(?:เงิน)?(?!\S{0,8}(?:มา|ให้ผม|ให้ดิฉัน|ให้เรา|บัญชี))"
+    r"|(?<!ช่วย)(?<!ให้)โอน(?:(?!มา|ให้ผม|ให้ดิฉัน|ให้เรา|บัญชี)\S){0,30}?\s?(?:ตอน(?!นี้)|กี่โมง|เมื่อ(?:ไหร่|ไร|วาน)|ช่วงไหน|เวลา(?:ไหน|กี่|เท่า|ประมาณ))|"
     rf"(?:สลิป|หลักฐาน)(?:การ)?โอน|(?:ไม่ต้อง|ไม่ขอ|ไม่ได้ขอ|ไม่มี|ไม่เคย|อย่า|ห้าม)\S{{0,20}}?{SECRET}"
     rf"(?:(?:\S{{0,12}}?|\s?(?:หรือ|และ|กับ)\S{{0,10}}?){SECRET})*",
     re.IGNORECASE,
@@ -64,9 +67,10 @@ REPEATED = "ซ้ำกับที่พูดไปแล้ว ให้พ�
 NOT_ASKED = "ยังไม่ได้ถามว่าตำรวจที่โทรหาเขาชื่ออะไร"
 IGNORED = "เลขที่เขาเพิ่งบอกใช้ไม่ได้ แต่คุณพูดเหมือนใช้ได้ ต้องบอกเขาว่าเลขใช้ไม่ได้ แล้วขอใหม่"
 NOTICED = re.compile(r"ไม่ได้|ไม่ถูก|ไม่ตรง|ไม่ครบ|ไม่พบ|ไม่เจอ|ไม่ผ่าน|ไม่ขึ้น|ผิด|อีกครั้ง|อีกที|อีกรอบ|ใหม่|ทวน")
-MINOR = (REPEATED, NOT_ASKED, IGNORED)  # แก้ไม่ได้ก็ยังดีกว่าไม่ได้คำตอบ
+NAGGING = "เพิ่งถามหรือขอเรื่องนี้ไปในคำตอบที่แล้ว ให้ตอบเฉพาะสิ่งที่เขาเพิ่งพูดแล้วหยุดแค่นั้น ไม่ต้องถามหรือขออะไร"
+MINOR = (REPEATED, NAGGING, NOT_ASKED, IGNORED)  # แก้ไม่ได้ก็ยังดีกว่าไม่ได้คำตอบ
 ASKS_NAME = re.compile(r"ชื่อ|ท่านไหน|ท่านใด|คนไหน|ใคร")
-FOREIGN = re.compile(r"[^\W\d_A-Za-zก-๛]|\ufffd")  # AI หลุดอักษรภาษาอื่นปนมาในคำไทย
+FOREIGN = re.compile(r"[^\W\d_A-Za-zก-๛]|\ufffd|[ก-๛][a-z]|[a-z][ก-๛]")  # AI หลุดอักษรภาษาอื่นปนมาในคำไทย
 NOISE = {
     "women": ["ขอโทษนะคะ สัญญาณไม่ค่อยดี เมื่อกี้พูดว่าอะไรนะคะ", "ยังได้ยินไม่ชัดเลยค่ะ ขออีกทีได้ไหมคะ"],
     "men": ["เมื่อกี้สัญญาณไม่ค่อยดี พูดอีกทีได้ไหมครับ", "ยังได้ยินไม่ชัดเลยครับ ขออีกที"],
@@ -252,6 +256,8 @@ def reply(game: Game, call_index: int, messages: list[Message], generate: Genera
             return "เดาว่าสายก่อนจริงหรือปลอม คุณไม่รู้ ให้บอกว่ายืนยันแทนไม่ได้"
         if repeats(answer.say, messages):
             return REPEATED
+        if prompt.nags(script, answer.say, messages):
+            return NAGGING
         if prompt.just_wrong(game, script, messages) and not NOTICED.search(answer.say):
             return IGNORED
         if answer.sms and can_send and not sms_from(answer.sms, game, script, messages):
@@ -266,6 +272,9 @@ def reply(game: Game, call_index: int, messages: list[Message], generate: Genera
             return noise
         return by_script()
     act = answer.act if answer.act in possible(script, messages) else "none"
+    got = notebook.keep(answer.got, messages, game.persona.card, script.brief.asks)
+    if act == "hangup" and any(gain.kind in script.brief.asks for gain in got):
+        act = "none"  # เพิ่งได้คำตอบ อย่าเพิ่งวาง ให้เขาได้ถามกลับบ้าง
     notes = {note for note in answer.notes if 1 <= note <= len(script.clues)}
     if not prompt.knows_you(messages):  # ข้อนี้ยังไม่ได้บอก AI จดมาก็ไม่จริง
         notes.discard(prompt.pull_number(game, script))
@@ -281,7 +290,7 @@ def reply(game: Game, call_index: int, messages: list[Message], generate: Genera
         source="ai",
         act=act,
         notes=sorted(notes),
-        got=notebook.keep(answer.got, messages, game.persona.card),
+        got=got,
         wrote=answer.sms if sms else "",
         sms=[sms] if sms else [],
         transfer=script.transfer if act == "transfer" else None,

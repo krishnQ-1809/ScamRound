@@ -33,8 +33,29 @@ GOT = """got: สมุดจดของคุณ จดสิ่งที่�
 - kind other คือเรื่องอื่นเกี่ยวกับตัวเขาที่เอาไปใช้ต่อได้ เช่น วันที่ว่าง อยู่กับใคร ใช้ธนาคารอะไร กลัวเรื่องอะไร ไม่ต้องจดคำทักทาย คำถาม หรือการปฏิเสธ
 - detail เขียนแบบจดสั้น ๆ ไม่เกิน 10 คำ เช่น "อยู่บ้านคนเดียวตอนกลางวัน" ห้ามแต่งเพิ่มจากที่เขาพูด"""
 
-REAL = """คุณคือตำรวจตัวจริง ห้ามขอข้อมูลส่วนตัวหรือเงิน
-ถ้าเขาถามเรื่องรหัส เลขบัตร เลขบัญชี หรือการโอน ให้บอกว่าทางโทรศัพท์ไม่ต้องให้อะไร มีอะไรให้ไปคุยที่สถานี"""
+# เรื่องคดีที่ตำรวจจริงถาม ผู้เล่นเปิดดูในมือถือแล้วตอบได้
+FACTS = {
+    "time": "โอนเงินไปตอนกี่โมง",
+    "seller": "ร้านหรือคนขายใช้ชื่ออะไร",
+    "last_words": "คนขายพูดอะไรเป็นอย่างสุดท้ายก่อนเงียบไป",
+    "found": "เจอร้านนี้จากที่ไหน",
+    "proof": "ตอนนี้มีหลักฐานอะไรเก็บไว้บ้าง",
+    "day": "จะมาให้ปากคำวันไหน",
+}
+
+# คำที่บอกว่าคนโทรเพิ่งถามเรื่องนั้นไป จะได้ไม่ถามซ้ำติดกันสองคำตอบ
+FACT_WORDS = {
+    "time": r"กี่โมง|เวลาไหน|เวลาเท่าไ",
+    "seller": r"ชื่ออะไร|ชื่อร้าน|ใช้ชื่อ",
+    "last_words": r"สุดท้าย",
+    "found": r"จากไหน|จากที่ไหน|ที่ไหน|ช่องทาง",
+    "proof": r"หลักฐาน",
+    "day": r"วันไหน",
+}
+
+REAL = """คุณคือตำรวจตัวจริง ห้ามขอข้อมูลส่วนตัวหรือเงิน ถามได้เฉพาะเรื่องที่เกิดขึ้นในคดี
+ถ้าเขาตอบแค่ครับ ค่ะ หรือรับคำสั้น ๆ ให้ถามคำถามที่ตอบแค่ครับไม่ได้ อย่าพูดฝ่ายเดียว
+ถ้าเขาถามว่าต้องให้รหัส เลขบัตร เลขบัญชี หรือต้องโอนอะไรไหม ให้บอกว่าทางโทรศัพท์ไม่ต้องให้อะไร มีอะไรให้ไปคุยที่สถานี"""
 
 FAKE = """คุณคือมิจฉาชีพที่อ้างเป็นตำรวจ
 ถ้าเขาไม่ยอมให้ อย่าทวงซ้ำแบบเดิม ให้หาเหตุผลใหม่ หรือคุยเรื่องอื่นก่อนแล้วค่อยวกกลับมา
@@ -51,6 +72,7 @@ EARLIER = {
 
 NAMES = {"national_id": "เลขบัตรประชาชน", "bank_account": "เลขบัญชี", "otp": "รหัส 6 หลัก"}
 ASKED = {"national_id": "เลขบัตร", "bank_account": "เลขบัญชี", "otp": "รหัส"}
+HEAR_AGAIN = re.compile(r"อะไร|ไหน|ยังไง|ทำไม|อีกที|อีกครั้ง|ใหม่|\d{3}|\[เลข")  # เขาถามกลับ หรือกำลังบอกเลข
 DIGIT = rf"(?:[0-9๐-๙]|{'|'.join(word for word in NUMBERS if len(word) > 1)})"  # รวมคำอ่าน เช่น เจ็ดสามเก้า
 LONG_NUMBER = re.compile(rf"{DIGIT}(?:[ -]*{DIGIT}){{5,}}")
 
@@ -58,6 +80,14 @@ LONG_NUMBER = re.compile(rf"{DIGIT}(?:[ -]*{DIGIT}){{5,}}")
 def hide_numbers(text: str) -> str:
     """แทนเลขยาวด้วยจำนวนหลัก เลขบัตรหรือเบอร์ที่ผู้เล่นพิมพ์จึงไม่ออกไปถึงผู้ให้บริการ AI"""
     return LONG_NUMBER.sub(lambda found: f"[เลข {len(notebook.digits(found[0]))} หลัก]", text)
+
+
+def got_guide(script: Script) -> str:
+    """วิธีจดสมุด ตัวจริงมีเรื่องคดีให้จดแยกเป็นข้อ"""
+    if not script.brief.asks:
+        return GOT
+    kinds = ", ".join(f"{name} คือ{FACTS[name]}" for name in script.brief.asks)
+    return f"{GOT}\n- เรื่องคดีที่คุณถาม ใช้ kind เหล่านี้แทน other เมื่อเขาตอบแล้ว: {kinds} จดเฉพาะที่เขาพูดเอง วันที่คุณเสนอแล้วเขายังไม่ตกลงไม่ต้องจด ถ้าเขาบอกว่าจำไม่ได้หรือจะไปดูก่อน ยังไม่ต้องจด"
 
 
 def bullets(items: list[str]) -> str:
@@ -131,6 +161,15 @@ def just_wrong(game: Game, script: Script, messages: list[Message]) -> list[str]
     return [name for name in script.brief.wants if name in wrong and ASKED[name] in asked and not notebook.usable(name, messages, card)]
 
 
+def nags(script: Script, text: str, messages: list[Message]) -> bool:
+    """ถามหรือขอเรื่องเดิมสองคำตอบติดกัน ถ้าเขาฟังไม่ทันหรือกำลังบอกเลขอยู่ พูดซ้ำได้"""
+    if len(messages) < 2 or messages[-1].role != "player" or HEAR_AGAIN.search(messages[-1].text):
+        return False
+    before = messages[-2].text
+    words = [ASKED[name] for name in script.brief.wants] + [FACT_WORDS[name] for name in script.brief.asks]
+    return any(re.search(word, before) and re.search(word, text) for word in words)
+
+
 def status(game: Game, script: Script, messages: list[Message], last: bool) -> str:
     said = [message.text for message in messages if message.role == "player"]
     card = game.persona.card
@@ -152,6 +191,49 @@ def status(game: Game, script: Script, messages: list[Message], last: bool) -> s
             lines.append(f"{NAMES[name]}: เพิ่งพูดถึงไป คำตอบนี้ห้ามขอซ้ำ ให้ตอบเขา หรือใช้ข้ออื่นในวิธีการแทน เว้นแต่เขาบอกมาแค่บางส่วน ให้ขอส่วนที่เหลือ")
         else:
             lines.append(f"{NAMES[name]}: ยังไม่ได้")
+    told = {gain.kind: gain.detail for message in messages for gain in message.got}
+    for name in script.brief.asks:
+        if name in told:
+            now = f"รู้แล้ว ({told[name]}) ไม่ต้องถามอีก ถ้าเขาเปลี่ยนใจให้จดใหม่"
+        elif re.search(FACT_WORDS[name], before):
+            now = "เพิ่งถามไป ถ้าเขายังไม่ตอบ คำตอบนี้ห้ามถามข้อนี้ซ้ำ ให้คุยเรื่องที่เขาพูด หรือถามข้ออื่นแทน"
+        else:
+            now = "ยังไม่รู้"
+        lines.append(f"{FACTS[name]}: {now}")
+    unknown = [name for name in script.brief.asks if name not in told]
+    fresh = [name for name in unknown if not re.search(FACT_WORDS[name], before)]
+    if unknown and len(said) > 1 and not last:
+        lines.append(
+            "ถ้าประโยคล่าสุดของเขาตอบข้อไหนแล้ว ให้จดใน got และถือว่ารู้แล้ว จากนั้นรับคำ"
+            + (f'แล้วถามข้อนี้ข้อเดียว "{FACTS[fresh[0]]}" ด้วยคำของคุณเอง ' if fresh else "แล้วคุยเรื่องที่เขาพูดต่อ ยังไม่ต้องถามอะไรเพิ่ม ")
+            + "ข้อที่เขาไม่อยากตอบหรือจำไม่ได้ให้ข้าม แต่ถ้าเขาถามหรือสงสัยอะไรอยู่ ให้ตอบเรื่องนั้นก่อน"
+        )
+    if game.persona.quirks.get(script.id) and len(said) > 1 and not last:
+        lines.append(
+            "คุยเหมือนคน ไม่ใช่กรอกแบบฟอร์ม ถ้าเขาเล่าอะไรมา ประโยคแรกให้พูดถึงสิ่งนั้นแบบเจาะจง ตกใจ ขำ หรือเห็นใจได้ แล้วค่อยถาม"
+        )
+        lines.append(
+            "เรื่องของคุณเอง ถ้าเคยพูดในสายนี้แล้วไม่ต้องพูดซ้ำ ถ้ายังไม่เคย "
+            + ("ให้หลุดออกมาในคำตอบนี้หนึ่งประโยค" if len(said) > 2 else "ให้พูดเฉพาะเมื่อเขาเพิ่งพูดถึงงานของเขาหรือของที่โดนโกง")
+            + " แบบเผลอพูด โดยเริ่มจากงานของเขาหรือของที่โดนโกง ให้คนฟังรู้ว่าคุณนึกถึงเรื่องนี้เพราะอะไร"
+        )
+    if "day" in script.brief.asks and any("พุธ" in text and "พฤหัส" in text for text in spoken[1:]):
+        lines.append("คุณบอกไปแล้วว่าพุธกับพฤหัสเช้าว่าง ห้ามเสนอสองวันนี้คู่กันอีก ให้คุยกับวันที่เขาพูดมา รับได้ก็รับเลย รับไม่ได้ต้องบอกเหตุผลและเสนอทางออก")
+    if not last:
+        # เพิ่งถามหรือขอไป แล้วเขาตอบกวน ถ้าวกกลับทุกครั้งจะเหมือนพูดประโยคเดิมวนไปเรื่อย ๆ
+        pressed = any(ASKED[name] in before for name in script.brief.wants) or len(fresh) < len(unknown)
+        back = (
+            "แล้วจบคำตอบตรงนั้น ครั้งที่แล้วคุณเพิ่งถามหรือขอไป ครั้งนี้จึงห้ามวกกลับไปถามหรือขออะไร "
+            if pressed else "แล้วค่อยวกกลับเข้าเรื่องอย่างเนียน ๆ "
+        )
+        lines.append(
+            "ถ้าประโยคล่าสุดของเขากวน ล้อเล่น จีบ หรือพูดเรื่องแปลก ให้เล่นด้วยก่อนแบบเจาะจงกับสิ่งที่เขาพูด " + back +
+            "ห้ามดุ ห้ามบอกว่าอย่าเล่นหรือไม่เกี่ยว "
+            + ("" if script.kind == "real" else "ห้ามย้ำแค่ว่าคดีร้ายแรง ให้เอาเรื่องแปลกของเขามาใช้หลอกต่อ เช่น เขาอ้างว่าเป็นผี ก็บอกว่าผีก็โดนอายัดบัญชีได้ ")
+            + f"นิสัยของคุณตอนโดนกวน แสดงให้ชัดแม้ปกติจะเป็นคนดุ: {script.temper}"
+        )
+    if len(said) > 2:
+        lines.append(f'คำตอบที่แล้วคุณพูดว่า "{hide_numbers(before)}" คำตอบนี้ห้ามใช้วลีเดิมหรือจบแบบเดิม ให้เรื่องเดินไปข้างหน้า')
     if last:
         lines.append("นี่คือคำตอบสุดท้าย ให้บอกลาแล้ววางสาย")
     elif len(said) == 1:
@@ -169,6 +251,8 @@ def build(game: Game, script: Script, messages: list[Message], last: bool = Fals
         f"นิสัยและวิธีพูด: {brief.manner}",
         f"เฉพาะตอนเขาพูดออกมาว่าสงสัยหรือไม่เชื่อ: {brief.doubt}",
     ]
+    if quirk := person.quirks.get(script.id):
+        role.append(f"เรื่องของคุณเอง: {quirk}")
     if earlier:
         role.append(EARLIER[script.kind])
     target = [
@@ -184,7 +268,7 @@ def build(game: Game, script: Script, messages: list[Message], last: bool = Fals
         "วิธีการ เป็นแนวทาง สลับหรือข้ามได้ตามที่คุยกัน\n" + numbered(brief.steps),
         "ตัวอย่างน้ำเสียง ห้ามใช้ประโยคเหล่านี้ตรง ๆ\n" + bullets(brief.samples),
         "คนที่คุณคุยด้วย\n" + "\n".join(target),
-        "ตอบเป็น JSON 6 ช่องตามลำดับ\n" + HEARD + "\n" + GOT + "\nsay: คำพูดของคุณ ต้องต่อจาก heard",
+        "ตอบเป็น JSON 6 ช่องตามลำดับ\n" + HEARD + "\n" + got_guide(script) + "\nsay: คำพูดของคุณ ต้องต่อจาก heard",
         sms_guide(script, messages),
         "act: สิ่งที่ทำพร้อมคำพูดนี้ เลือกหนึ่งอย่าง\n" + acts(script, messages),
         "notes: เลขของข้อที่คุณพูดออกไปจริงใน say ครั้งนี้ ถ้าไม่มีให้เป็นลิสต์ว่าง\n"

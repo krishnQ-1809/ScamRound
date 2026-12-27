@@ -51,18 +51,21 @@ def complete(length: int, texts: list[str]) -> bool:
     return bool(counts) and (counts[-1] >= length or any(sum(counts[-size:]) == length for size in range(2, WINDOW + 1)))
 
 
-def keep(gains: list[Idea], messages: list[Message], card: Card) -> list[Gain]:
-    """ที่ AI เพิ่งจด ตัดข้อที่จดไปแล้วออก ถ้าจดว่าได้เลขครบทั้งที่ยังบอกไม่ครบหลัก ให้เป็นแค่บางส่วน"""
+def keep(gains: list[Idea], messages: list[Message], card: Card, asks: list[str] = []) -> list[Gain]:
+    """ที่ AI เพิ่งจด ตัดข้อที่จดไปแล้วออก ถ้าจดว่าได้เลขครบทั้งที่ยังบอกไม่ครบหลัก ให้เป็นแค่บางส่วน
+
+    asks คือเรื่องคดีที่คนโทรคนนี้ต้องถาม เรื่องคดีข้ออื่นจดเป็นเรื่องทั่วไป
+    """
     before = {(gain.kind, gain.detail) for message in messages for gain in message.got}
     kept = []
     for gain in gains:
         detail = " ".join(gain.detail.replace("[", "").replace("]", "").split())
-        kind = gain.kind
-        if kind != "other" and not complete(len(getattr(card, kind)), said_by_player(messages)):
+        kind = gain.kind if gain.kind in NAMES or gain.kind in asks else "other"
+        if kind in NAMES and not complete(len(getattr(card, kind)), said_by_player(messages)):
             kind, detail = "other", f"{NAMES[kind]}บางส่วน"
-        if kind != "other" and noted(kind, messages) and usable(kind, messages, card):
+        if kind in NAMES and noted(kind, messages) and usable(kind, messages, card):
             continue
-        if kind == "other" and (not re.search(r"[ก-๛]", detail) or len(detail) > MAX_DETAIL or BAD.search(detail)):
+        if kind not in NAMES and (not re.search(r"[ก-๛]" if kind == "other" else r"[ก-๛\d]", detail) or len(detail) > MAX_DETAIL or BAD.search(detail)):
             continue
         if (kind, detail) not in before:
             before.add((kind, detail))

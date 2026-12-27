@@ -199,7 +199,7 @@ body[data-mode="between"] .scene { display: none; }
 .t-case, [data-app="case"] { --app: #7c1f24; }
 .t-search { --app: #f7f5f2; --on: #1f1f1f; }
 .t-card, [data-app="card"] { --app: #2b3587; }
-[data-app="messages"], [data-app="thread"], [data-app="search"] { --app: #fff; --on: #1f1f1f; }
+[data-app="messages"], [data-app="thread"], [data-app="shop"], [data-app="search"] { --app: #fff; --on: #1f1f1f; }
 [data-app="phone"], [data-app="dial"], [data-app="past"] { --app: #182023; }
 [data-app="ended"] { --app: #10191c; }
 
@@ -290,6 +290,33 @@ body[data-mode="between"] .scene { display: none; }
 .chat .avatar { align-self: flex-start; width: 34px; height: 34px; margin-bottom: -38px; } /* รูปอยู่ข้างข้อความ ไม่กินบรรทัด */
 .chat .mine { align-self: flex-end; border-radius: 20px 20px 5px 20px; background: #1a66c9; color: #fff; }
 .noreply { padding: 14px 18px; border-top: 1px solid #e4e6e9; text-align: center; font-size: 13px; color: #5f6368; }
+
+/* สินค้าที่คุยกันอยู่ ปักไว้บนแชต กดแล้วไปหน้าร้าน */
+.app .product { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; align-items: center; gap: 0 12px; width: 100%; min-height: 68px; padding: 8px 16px; border: 0; border-block: 1px solid #e4e6e9; background: #f7f8fa; text-align: left; line-height: 1.4; }
+.app .product:hover { background: #eceff3; }
+.product .avatar { grid-row: 1 / 3; width: 48px; height: 48px; border-radius: 8px; }
+.product b { grid-column: 2; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 14px; }
+.product span { grid-column: 2; font-size: 14px; color: #a8261c; }
+.product u { grid-column: 3; grid-row: 1 / 3; font-size: 14px; color: #1a55a8; }
+
+/* หน้าร้านปลอม */
+.closed { padding: 9px 18px; background: #3b3f45; color: #fff; font-size: 14px; }
+.photo { position: relative; display: grid; place-items: center; height: 210px; background: var(--shop); }
+.photo .avatar { width: 200px; height: 200px; border-radius: 0; background: none; }
+.photo span { position: absolute; right: 0; top: 16px; padding: 3px 12px; background: #c9251c; color: #fff; font-weight: 700; }
+.goods, .reviews { padding: 14px 18px 18px; border-bottom: 8px solid #f1f2f4; }
+.price b { font-size: 26px; color: #a8261c; }
+.price s { color: #5f6368; }
+.goods ul { margin-top: 10px; padding-left: 20px; list-style: disc; }
+.reviews div { display: grid; grid-template-columns: auto 1fr; gap: 0 10px; padding: 10px 0; border-bottom: 1px solid #eceef0; }
+.reviews div:last-child { border: 0; padding-bottom: 0; }
+.reviews .stars { color: #96650a; }
+.reviews p { grid-column: 1 / 3; }
+.thoughts { display: grid; gap: 12px; padding: 18px 18px 26px; }
+.thoughts p { padding: 11px 16px; border-radius: 14px; background: #eceff3; }
+.thoughts p:last-child { background: #10242a; color: #fff; font-weight: 700; }
+.thoughts small { display: block; }
+.app .thoughts p:last-child small { color: #c3ced1; font-weight: 400; }
 
 /* ธนาคาร */
 .account { margin: 0 16px; border: 1px solid #dfe3e6; padding: 16px 18px 18px; border-radius: 14px; background: #fff; color: #1f1f1f; }
@@ -630,6 +657,21 @@ blockquote + .note { margin-top: 16px; }
 .notebook .got span { padding: 1px 9px; margin-left: -9px; border: 2px solid; border-radius: 50% 46% 52% 48% / 60% 50% 58% 52%; }
 .notebook .useless span { text-decoration: line-through 2px; }
 .notebook .useless, .notebook .blank { color: #5a6070; }
+/* แฟ้มคดีในหน้าผล หน้าตาเดียวกับแอปแจ้งความ */
+.casefile { max-width: 620px; padding-bottom: 8px; color: #1f1f1f; background: #fff; clip-path: polygon(0 0, calc(100% - 22px) 0, 100% 22px, 100% 100%, 22px 100%, 0 calc(100% - 22px)); }
+.casefile header { display: flex; align-items: center; gap: 10px; padding: 12px 34px 12px 20px; color: #fff; background: #7c1f24; }
+.casefile header svg { width: 24px; height: 24px; }
+.casefile header span { margin-left: auto; }
+.casefile h3 { padding: 18px 20px 2px; font-size: 20px; line-height: 1.5; }
+.casefile > p { padding: 0 20px; color: #4d545c; }
+.answers .casefile ul { display: block; padding: 16px 20px 4px; }
+.casefile li { position: relative; display: grid; gap: 2px; padding: 0 0 18px 38px; line-height: 1.55; }
+.casefile small { font-size: 15px; color: #4d545c; }
+.casefile .mark { position: absolute; left: 0; top: 1px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: #0b7a3e; color: #fff; }
+.casefile .mark svg { width: 16px; height: 16px; }
+.casefile .missing .mark { background: #fff; border: 3px solid #b8621b; }
+.casefile .missing > span:not(.mark) { color: #97480c; }
+.casefile .end { margin: 0 20px 12px; padding: 14px 0 0; border-top: 1px solid #dfe2e6; }
 .answers .advice { font-size: clamp(20px, 1.9vw, 28px); font-weight: 700; line-height: 1.6; color: var(--white); }
 .answers .cut { margin-top: 20px; }
 /* ไอคอนกลับหน้าหลัก ลอยอยู่มุมขวาบนตลอดช่วงเฉลย */

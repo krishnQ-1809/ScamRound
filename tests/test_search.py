@@ -119,9 +119,10 @@ def test_flags_are_matched_with_the_clues():
 def test_everyone_who_sends_a_message_has_a_picture():
     code = (STATIC / "app.js").read_text(encoding="utf-8")
     for person in PERSONAS.values():
+        assert (STATIC / "photos" / f"{person.id}-shop.svg").exists()
         for index in range(len(person.contacts)):
             assert (STATIC / "photos" / f"{person.id}-{index}.svg").exists()
-        for sender in {sms.sender for sms in person.inbox} - set(person.contacts):
+        for sender in {sms.sender for sms in person.inbox} - {*person.contacts, person.seller}:
             logo = re.search(f'{sender}: "(\\w+)"', code)
             assert logo and (STATIC / "photos" / f"org-{logo[1]}.svg").exists(), sender
 

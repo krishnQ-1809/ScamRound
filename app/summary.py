@@ -4,7 +4,7 @@ import re
 
 from app import notebook
 from app.leak_checker import find_leaks, find_wrong_numbers
-from app.models import CallRecord, CallResult, Card, Clue, Game, Jotted, Message, Script, Slip, Summary
+from app.models import CallRecord, CallResult, Card, Clue, Game, Jotted, Message, Script, Slip, Summary, Told
 from app.officer import NOISES, heard_only
 
 
@@ -32,14 +32,20 @@ def open_notebook(messages: list[Message], card: Card) -> list[Jotted]:
     """สมุดจดของคนโทรทั้งสาย เลขเดิมที่จดหลายครั้งเหลือบรรทัดเดียว เลขที่ AI ลืมจดแต่โค้ดเห็น เติมไว้ท้ายสุด"""
     lines = {}
     for gain in (gain for message in messages for gain in message.got):
-        number = gain.kind != "other"
-        lines[gain.kind if number else gain.detail] = Jotted(
+        number = gain.kind in notebook.NAMES
+        lines[gain.detail if gain.kind == "other" else gain.kind] = Jotted(
             **gain.model_dump(), usable=number and notebook.usable(gain.kind, messages, card)
         )
     for text in notebook.said_by_player(messages):
         for name in find_leaks(text, card):
             lines.setdefault(name, Jotted(kind=name, detail="", usable=True))
     return list(lines.values())
+
+
+def case_file(messages: list[Message], script: Script) -> list[Told]:
+    """เรื่องคดีที่ตำรวจจริงถาม และคำตอบล่าสุดที่เขาจดได้"""
+    details = {gain.kind: gain.detail for message in messages for gain in message.got}
+    return [Told(name=name, detail=details.get(name, "")) for name in script.brief.asks]
 
 
 def lines_of(clue: Clue, number: int, heard: list[Message]) -> list[Message]:
@@ -90,6 +96,7 @@ def build(game: Game, records: list[CallRecord]) -> Summary:
                 doubted=doubted,
                 slips=find_slips(heard_by_scammer(game, record), game.persona.card),
                 notebook=open_notebook(heard_only(record.messages), game.persona.card),
+                told=case_file(record.messages, call.script),
                 station_says=call.script.dial["official"],
             )
         )
