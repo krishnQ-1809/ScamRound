@@ -84,6 +84,16 @@ def heard_by_scammer(game: Game, record: CallRecord) -> list[Message]:
     return [message for messages in calls for message in heard_only(messages)]
 
 
+def tally(game: Game, result: Summary) -> list[str]:
+    """ชื่อยอดที่ต้องบวกเมื่อเล่นจบ เป็นยอดรวมล้วน ๆ ไม่มีข้อความหรืออะไรที่บอกว่าใครเล่น
+
+    ข้อมูลที่หลุดนับเกมละครั้ง จะได้เทียบกับจำนวนเกมที่จบได้
+    """
+    guesses = [f"{call.script.id}:{'right' if one.correct else 'wrong'}" for call, one in zip(game.calls, result.calls, strict=True)]
+    leaked = sorted({name for one in result.calls for slip in one.slips for name in slip.leaked})
+    return ["finished", *guesses, *([f"leak:{name}" for name in leaked] or ["leak:none"])]
+
+
 def build(game: Game, records: list[CallRecord]) -> Summary:
     results = []
     for call, record in zip(game.calls, records, strict=True):

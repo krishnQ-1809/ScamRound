@@ -167,7 +167,7 @@ def finish(request: SummaryRequest, http: Request) -> Summary:
     if len(request.records) != len(game.calls):
         raise HTTPException(422, "ต้องส่งผลครบทุกสาย")
     result = summary.build(game, request.records)
-    count(http, "finished")
+    count(http, *summary.tally(game, result))
     return result
 
 

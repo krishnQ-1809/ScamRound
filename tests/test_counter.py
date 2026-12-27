@@ -9,7 +9,9 @@ from fastapi.testclient import TestClient
 
 from app import main
 from app.counter import ignore, make_count
+from app.games import find_game
 from app.limits import Limiter
+from app.models import Game
 
 client = TestClient(main.app)
 ENDED = {"messages": [{"role": "officer", "text": "สวัสดี"}], "verdict": "fake"}
@@ -45,7 +47,33 @@ def test_only_a_whole_game_counts_as_finished(counted):
     assert client.post("/api/summary", json={"game_id": game, "records": [ENDED]}).status_code == 422
     assert counted == []
     assert client.post("/api/summary", json={"game_id": game, "records": [ENDED] * 3}).status_code == 200
-    assert counted == ["finished"]
+    assert counted.count("finished") == 1
+
+
+def finish(said: list[str], verdicts: list[str] | None = None) -> Game:
+    """จบเกม manee-0 โดยผู้เล่นพิมพ์ said สายละข้อความ"""
+    game = find_game("manee-0")
+    records = [
+        {"messages": [{"role": "officer", "text": "สวัสดี"}, {"role": "player", "text": text}], "verdict": verdict}
+        for text, verdict in zip(said, verdicts or [call.script.kind for call in game.calls], strict=True)
+    ]
+    assert client.post("/api/summary", json={"game_id": game.id, "records": records}).status_code == 200
+    return game
+
+
+def test_each_guess_is_counted_under_its_caller(counted):
+    kinds = [call.script.kind for call in find_game("manee-0").calls]
+    flipped = "real" if kinds[0] == "fake" else "fake"
+    game = finish(["ค่ะ"] * 3, [flipped, *kinds[1:]])
+    first, second, third = (call.script.id for call in game.calls)
+    assert counted == ["finished", f"{first}:wrong", f"{second}:right", f"{third}:right", "leak:none"]
+
+
+def test_a_leak_counts_once_per_game_and_never_the_number_itself(counted):
+    card = find_game("manee-0").persona.card
+    finish([f"รหัส {card.otp} ค่ะ", f"รหัส {card.otp} ค่ะ", f"บัตร {card.national_id} ค่ะ"])
+    assert [name for name in counted if name.startswith("leak:")] == ["leak:national_id", "leak:otp"]
+    assert card.otp not in " ".join(counted) and card.national_id not in " ".join(counted)
 
 
 def test_an_unknown_character_is_not_counted(counted):
