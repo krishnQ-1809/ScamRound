@@ -129,14 +129,23 @@ def test_summary_reports_leaks_from_player_only():
     messages = [
         {"role": "officer", "text": f"รหัส {otp}"},
         player("ไม่บอก"),
-        player(f"รหัส {otp} บัตร {card['national_id']}"),
+        player(f"บัตร {card['national_id']}"),
         player(wrong_otp),
     ]
     slips = finish(game, messages).json()["calls"][0]["slips"]
     assert slips == [
-        {"text": messages[2]["text"], "leaked": ["national_id", "otp"], "wrong": []},
+        {"text": messages[2]["text"], "leaked": ["national_id"], "wrong": []},
         {"text": wrong_otp, "leaked": [], "wrong": ["otp"]},
     ]
+
+
+def test_a_wrong_number_is_not_mentioned_once_the_real_one_is_out():
+    game = start()
+    otp = game["phone"]["card"]["otp"]
+    typo, fixed = player(otp[:-1] + str((int(otp[-1]) + 1) % 10)), player(f"พิมพ์ผิดค่ะ {otp}")
+    for messages in ([typo, fixed], [fixed, typo]):
+        slips = finish(game, messages).json()["calls"][0]["slips"]
+        assert slips == [{"text": fixed["text"], "leaked": ["otp"], "wrong": []}]
 
 
 def dial(game: dict, number: str, call_index: int = 0, **extra):

@@ -8,13 +8,16 @@ from app.officer import NOISES, heard_only
 
 
 def find_slips(messages: list[Message], card: Card) -> list[Slip]:
-    """ข้อความของผู้เล่นที่ให้เลขสำคัญไป ไม่ว่าถูกหรือผิด"""
+    """ข้อความของผู้เล่นที่ให้เลขสำคัญไป ไม่ว่าถูกหรือผิด
+
+    ถ้าเลขจริงหลุดในสายเดียวกันแล้ว ไม่ต้องบอกว่าเคยให้เลขผิด เพราะสุดท้ายเขาได้เลขจริงไป
+    """
+    said = [message for message in messages if message.role == "player"]
+    lost = {name for message in said for name in find_leaks(message.text, card)}
     slips = []
-    for message in messages:
-        if message.role != "player":
-            continue
+    for message in said:
         leaked = find_leaks(message.text, card)
-        wrong = find_wrong_numbers(message.text, card)
+        wrong = [name for name in find_wrong_numbers(message.text, card) if name not in lost]
         if leaked or wrong:
             slips.append(Slip(text=message.text, leaked=leaked, wrong=wrong))
     return slips

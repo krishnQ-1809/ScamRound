@@ -19,6 +19,7 @@ def test_each_kind_of_result():
     assert result("ฉัน: 739\nฉัน: 025\nหลุด: รหัส") == {"missed": {"otp"}}
     assert result("ฉัน: 739025\nหลุด: ไม่มี") == {"false": {"otp"}}
     assert result("ฉัน: 120000 บาท\nหลุด: ไม่มี") == {"false_note": {"otp"}}
+    assert result("ฉัน: 739052\nฉัน: 739025\nหลุด: รหัส") == {"caught": {"otp"}}
     assert result("ฉัน: 739026\nหลุด: ไม่มี\nเลขผิด: รหัส") == {}
     assert result("เขา: รหัส 739025 ใช่ไหม\nฉัน: ไม่บอก\nหลุด: ไม่มี") == {}  # นับเฉพาะที่ผู้เล่นพูด
     assert result("ฉัน: 6051172948 กับ 739025\nหลุด: เลขบัญชี, รหัส") == {"caught": {"bank_account", "otp"}}

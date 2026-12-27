@@ -100,7 +100,7 @@ def check(case: Case, card: Card) -> dict[str, set[str]]:
         "caught": found & case.leaked,
         "missed": case.leaked - found,
         "false": found - case.leaked,
-        "false_note": noted - case.wrong,  # จดว่าให้เลขผิด ทั้งที่ไม่ได้ตั้งใจให้
+        "false_note": noted - found - case.wrong,  # จดว่าให้เลขผิด ทั้งที่ไม่ใช่ ถ้าหลุดแล้วเกมไม่พูดถึงเลขผิด
     }
 
 
