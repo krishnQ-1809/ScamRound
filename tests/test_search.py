@@ -137,6 +137,8 @@ def test_only_pictures_use_the_scenery_class():
 def test_every_character_has_someone_to_ask():
     for person in PERSONAS.values():
         assert person.friends and set(person.friends) <= set(person.contacts)
+        for name, friend in person.friends.items():  # แม่ของผู้เล่นคนหนึ่งงงว่าคนที่ทักมาเป็นใคร
+            assert name in "".join(person.story) and person.nick in friend.who
         for friend in person.friends.values():  # คำตอบส่งไปหน้าเว็บตั้งแต่ต้น จึงต้องไม่รู้ว่าสายไหนปลอม
             beats = {beat.id: beat for beat in friend.beats}
             assert len(beats) == len(friend.beats)

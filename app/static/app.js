@@ -224,10 +224,10 @@ const open = (name) => dispatch({ type: "open", screen: name });
 const searchStation = () => dispatch({ type: "open", screen: "search", fresh: true });
 const read = (sender) => dispatch({ type: "read", sender });
 
-function bar(title, { extra = null, before = null, back = "home" } = {}) {
+function bar(title, { extra = null, before = null, back = "home", about = "" } = {}) {
   return el("header", { class: "bar" },
     el("button", { type: "button", label: back === "home" ? "กลับหน้าหลัก" : "กลับ", on: ["click", () => open(back)] }, icon("back")),
-    before, el("h2", {}, title), extra);
+    before, el("h2", {}, title, about ? el("small", {}, about) : null), extra);
 }
 // แอปทั้งหมดจัดวางตามแอปจริงประเภทเดียวกัน แต่ใช้ชื่อสมมติและไม่ใช้โลโก้จริง
 const appPage = (header, ...children) => [el("div", { class: "app" }, header, el("div", { class: "scroll" }, ...children))];
@@ -425,7 +425,7 @@ const VIEWS = {
         theirs = !mine;
         return [...stamp, first ? avatar(thread) : null, el("p", { class: mine ? "mine" : "" }, text), ...(number ? [dialButton(number)] : [])];
       });
-    const [view] = appPage(bar(thread, { before: avatar(thread), back: "messages" }), el("div", { class: "chat" }, ...bubbles));
+    const [view] = appPage(bar(thread, { before: avatar(thread), back: "messages", about: state.game.phone.friends[thread]?.who }), el("div", { class: "chat" }, ...bubbles));
     const { contacts, friends, seller, shop, lost } = state.game.phone;
     if (thread === seller) {
       view.querySelector(".bar").after(el("button", { type: "button", class: "product", on: ["click", () => open("shop")] },
@@ -437,7 +437,10 @@ const VIEWS = {
       const beats = openBeats(state, thread);
       if (state.typing[thread]) view.append(el("p", { class: "noreply" }, `${thread}กำลังพิมพ์...`));
       else if (beats.length) {
-        view.append(el("div", { class: "topics" }, el("small", {}, beats[0].after ? `ตอบ${thread}` : `เล่าให้${thread}ฟัง`),
+        const isNew = !Object.values(state.chats).flat().some(({ id }) => id !== "busy"); // ยังไม่เคยเล่าให้ใครฟัง
+        view.append(el("div", { class: "topics" },
+          isNew ? el("p", {}, `ปรึกษา${thread}เรื่องคนที่โทรมาได้ แต่${thread}ก็อาจเดาผิด`) : null,
+          el("small", {}, `แตะประโยคที่อยาก${beats[0].after ? "ตอบ" : "เล่าให้"}${thread}${beats[0].after ? "" : "ฟัง"}`),
           ...beats.map(({ id, say }) => button(say, () => chatWith(thread, id)))));
       } else {
         view.append(el("p", { class: "noreply" }, happened(state).talked
@@ -651,7 +654,7 @@ function renderNotice(cause) {
   if (state.unread) {
     const { sender, text } = state.inbox.find((sms) => sms.fresh);
     notice.append(el("button", { type: "button", class: cause === "sms" ? "sms new" : "sms", on: ["click", () => read(sender)] },
-      avatar(sender), el("span", {}, el("b", {}, sender), text),
+      avatar(sender), el("span", {}, el("b", {}, state.game.phone.friends[sender]?.who ?? sender), text),
       el("em", {}, String(state.unread), el("span", { class: "sr-only" }, " ข้อความใหม่"))));
     if (cause === "sms") buzz();
   }
