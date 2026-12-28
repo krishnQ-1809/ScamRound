@@ -5,7 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import main
-from app.games import PERSONAS
+from app.games import PERSONAS, TODAY
 from app.limits import Limiter
 from app.main import app
 
@@ -56,6 +56,16 @@ def test_three_different_characters_are_offered():
         assert len(set(offered)) == 3
         seen.update(offered)
     assert seen == set(PERSONAS) - {"manee"}
+
+
+def test_phone_shows_the_day():
+    assert start()["phone"]["today"] == TODAY
+
+
+@pytest.mark.parametrize("character", PERSONAS)
+def test_dated_payments_are_older_than_yesterday(character):
+    for item in start(character)["phone"]["transactions"]:
+        assert "ธ.ค." not in item["time"] and not item["time"].startswith("30 พ.ย.")
 
 
 def test_offer_does_not_include_bank_or_otp():

@@ -360,7 +360,9 @@ const VIEWS = {
 
   home() {
     return [el("div", { class: "home" },
-      el("p", { class: "clock" }, clock(state)),
+      el("div", {},
+        el("p", { class: "date" }, state.game.phone.today),
+        el("p", { class: "clock" }, clock(state))),
       el("div", { class: "apps" }, ...APPS.map(([name, label]) =>
         el("button", { type: "button", on: ["click", () => open(name)] },
           el("span", { class: `tile t-${name}` }, icon(name),

@@ -7,7 +7,7 @@ import httpx
 import pytest
 
 from app.gemini import make_generate, with_spare
-from app.games import OFFICERS, ORDERS, PERSONAS, SCRIPTS, find_game
+from app.games import OFFICERS, ORDERS, PERSONAS, SCRIPTS, TODAY, find_game
 from app.limits import DAY, Limiter
 from app.models import CallRecord, Message
 from app.officer import (
@@ -299,6 +299,18 @@ def test_the_desk_remembers_the_last_call():
     assert "เขาเคยโทรมา" not in briefs[1]  # สายก่อนวางไปโดยยังไม่ได้พูด
     answer = dial(game, desk, now, busy, before)
     assert answer.text == f"ตามที่บอกไปก่อนหน้านี้นะคะ {desk.facts}" and not answer.ended
+
+
+def test_everyone_on_the_phone_knows_the_same_day():
+    briefs = []
+    write = lambda brief, seen: briefs.append(brief) or spoken("ค่ะ")
+    for name in SCRIPTS:
+        game = game_of(name)
+        reply(game, 0, talk(game, "ค่ะ"), write)
+    for which in ("real", "fake"):
+        game, desk = desk_of("fake_callback", which)
+        dial(game, desk, [Message(role="officer", text="สวัสดีค่ะ"), Message(role="player", text="สวัสดีค่ะ")], write)
+    assert len(briefs) >= len(SCRIPTS) + 2 and all(TODAY in brief for brief in briefs)  # คนรับสายที่ยังไม่ได้ถามชื่อจะถูกให้ตอบใหม่
 
 
 def test_the_accomplice_does_not_mention_what_the_caller_has_not():

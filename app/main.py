@@ -125,7 +125,7 @@ def new_game(request: GameRequest, http: Request) -> dict:
     count(http, "started", *(["players"] if request.first else []))
     return {
         "game_id": game.id,
-        "phone": {**game.persona.model_dump(exclude={"hook", "fee", "call_name", "you", "pulls", "quirks"}), "website": search.STATION},
+        "phone": {**game.persona.model_dump(exclude={"hook", "fee", "call_name", "you", "pulls", "quirks"}), "website": search.STATION, "today": games.TODAY},
         "calls": [
             {"caller": call.script.caller, "opener": call.script.opener, "officer": call.script.officer} for call in game.calls
         ],
