@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { afterCall, canDial, canPay, checks, clock, dialMessages, dialedBefore, friendFirst, happened, hasChecked, initial, missed, openBeats, reduce, suggestions } from "../app/static/state.js";
+import { afterCall, canDial, canPay, checks, clock, dialMessages, dialedBefore, forgedSms, friendFirst, happened, hasChecked, initial, missed, openBeats, reduce, suggestions } from "../app/static/state.js";
 
 const game = (calls = 1) => ({
   game_id: "g",
@@ -478,4 +478,19 @@ test("asking when the money was sent is not asking for money", () => {
     assert.ok(!heard(text).chips.includes("ต้องโอนก่อนไหม"));
   }
   assert.ok(heard("โอนเงินมาก่อนครับ").chips.includes("ต้องโอนก่อนไหม"));
+});
+
+test("the ending explains fake SMS that used the station's name", () => {
+  const sms = (text, sender = "สภ.ก") => [...say("ค่ะ"), replied({ sms: [{ sender, text }] })];
+  const { records } = run(talking(3), ...sms("ของจริง"));
+  const [real] = records;
+  const [fake] = run(talking(), ...sms("โทรเบอร์นี้"), ...sms("รหัส", "ธนาคาร")).records;
+  const quiet = records[1];
+  const lines = (list, kinds, index) => forgedSms(list, kinds, index, "สภ.ก")?.[1].join("|") ?? null;
+
+  assert.match(lines([real, fake], ["real", "fake"], 1), /โทรเบอร์นี้.*ห้องเดียวกับ SMS ของตำรวจจริง/);
+  assert.doesNotMatch(lines([real, fake], ["real", "fake"], 1), /รหัส/); // SMS ธนาคารไม่ใช่ของปลอม
+  assert.doesNotMatch(lines([quiet, fake], ["real", "fake"], 1), /ห้องเดียวกับ/);
+  assert.equal(lines([real, fake], ["real", "fake"], 0), null);
+  assert.equal(lines([real, quiet], ["real", "fake"], 1), null);
 });

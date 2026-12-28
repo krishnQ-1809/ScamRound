@@ -19,7 +19,7 @@ export function initial(game) {
     phase: "ringing", // ringing → talking → ended → between → สายถัดไป หรือ summary
     callIndex: 0,
     // dials สายที่โทรออก, asked คนที่ไปปรึกษา, looked แอปที่เปิดดู ทั้งหมดนับแยกแต่ละสาย
-    records: game.calls.map(() => ({ messages: [], verdict: null, lost: 0, dials: [], scripted: 0, frozen: 0, next: [], asked: [], looked: [] })),
+    records: game.calls.map(() => ({ messages: [], verdict: null, lost: 0, dials: [], scripted: 0, frozen: 0, next: [], asked: [], looked: [], sent: [] })),
     draft: "",
     pending: false,
     error: null,
@@ -148,6 +148,20 @@ export function missed(record, { station_says }, { station, case: report }) {
     : ["คุณตัดสินจากที่ฟังอย่างเดียว", [answer, `ส่วนแอปแจ้งความขึ้นว่า "${report.status}"`], "care"];
 }
 
+// SMS ที่ตำรวจปลอมส่งโดยใช้ชื่อสถานี kinds คือเฉลยของแต่ละสาย ไม่มีคืน null
+export function forgedSms(records, kinds, index, station) {
+  const from = (at) => records[at].sent.filter(({ sender }) => sender === station).map(({ text }) => text);
+  const texts = kinds[index] === "fake" ? from(index) : [];
+  if (!texts.length) return null;
+  const shared = kinds.some((kind, at) => kind === "real" && from(at).length);
+  return [`SMS จาก "${station}" ในสายนี้เป็นของปลอม`, [
+    ...texts.map((text) => `"${text}"`),
+    shared ? "อยู่ห้องเดียวกับ SMS ของตำรวจจริง เพราะมือถือจัดห้องตามชื่อผู้ส่ง และชื่อนี้ปลอมได้"
+      : "มือถือจัดห้องข้อความตามชื่อผู้ส่ง แต่ชื่อนี้ปลอมได้ เห็นชื่อสถานีจึงยังไม่ได้แปลว่าจริง",
+    "ถ้าไม่แน่ใจ ให้หาเบอร์สถานีเองแล้วโทรถาม อย่าโทรเบอร์ที่มากับ SMS",
+  ], "care"];
+}
+
 // สิ่งที่ทำหลังตัดสิน เทียบกับเฉลย คืน [ทำอะไร, เพราะอะไร, ดีไหม] ดีไหมคือ good / care / bad
 export function afterCall({ lost, frozen, next }, kind, leaked) {
   const did = (name) => next.includes(name);
@@ -270,11 +284,12 @@ export function reduce(state, action) {
 
     case "replied": {
       if (!state.pending || action.callIndex !== state.callIndex) return state;
-      const { text, source, act, notes, got, wrote, transfer, ended } = action.reply;
+      const { text, source, act, notes, got, wrote, sms = [], transfer, ended } = action.reply;
       return {
         ...state,
-        records: updateRecord(state, ({ messages, scripted }) => ({
+        records: updateRecord(state, ({ messages, scripted, sent }) => ({
           messages: [...messages, { role: "officer", text, act, notes, got, wrote }],
+          sent: [...sent, ...sms], // SMS ที่ส่งในสายนี้ ไว้เฉลยตอนจบว่าอันไหนปลอม
           scripted: scripted + (source === "script" ? 1 : 0),
         })),
         draft: source === "noise" && !state.draft ? lastSaid(state.records[state.callIndex].messages) : state.draft,

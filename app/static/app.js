@@ -1,6 +1,6 @@
 // วาดหน้าจอจากสถานะ และคุยกับเซิร์ฟเวอร์
 import {
-  afterCall, amountAsked, canDial, canPay, checks, clock, dialCount, dialMessages, dialedBefore, friendFirst, happened, hasChecked, initial, missed, openBeats, reduce, suggestions, today,
+  afterCall, amountAsked, canDial, canPay, checks, clock, dialCount, dialMessages, dialedBefore, forgedSms, friendFirst, happened, hasChecked, initial, missed, openBeats, reduce, suggestions, today,
   MAX_LENGTH,
 } from "./state.js";
 import { glitch } from "./glitch.js";
@@ -22,6 +22,7 @@ const SOURCES = [
   ["ตำรวจปลอมอ้างช่วยตามเงินคืน (Thai PBS Verify)", "https://www.thaipbs.or.th/verify/news/content/10835"],
   ["ขั้นตอนหลังแจ้งความออนไลน์ (Thai PBS)", "https://www.thaipbs.or.th/news/content/342252"],
   ["วิธีเช็กว่าพนักงานสอบสวนมีตัวตนจริง (สวพ.FM91)", "https://www.fm91bkk.com/newsarticle/4905"],
+  ["SMS ปลอมแทรกในชื่อธนาคารจริงได้อย่างไร (Cofact)", "https://blog.cofact.org/th/special-report0566/"],
 ];
 let state = null;
 const scene = document.querySelector(".scene");
@@ -869,7 +870,7 @@ function summaryPage() {
   const signs = summary.calls.flatMap(({ kind, clues }) => (kind === "fake" ? clues : []));
   const answers = summary.calls.map(({ kind, correct, clues, slips, doubted }, index) => ({
     kind, doubted,
-    actions: [...actionsIn(records[index], game.phone), missed(records[index], summary.calls[index], game.phone), ...afterCall(records[index], kind, slips.some(({ leaked }) => leaked.length > 0))].filter(Boolean),
+    actions: [forgedSms(records, summary.calls.map((call) => call.kind), index, game.phone.station.name), ...actionsIn(records[index], game.phone), missed(records[index], summary.calls[index], game.phone), ...afterCall(records[index], kind, slips.some(({ leaked }) => leaked.length > 0))].filter(Boolean),
     title: `สายที่ ${index + 1} คือตำรวจ${kind === "fake" ? "ปลอม" : "จริง"}`, correct, clues,
   }));
   const slips = summary.calls.flatMap((call, index) => call.slips.map((slip) => ({ ...slip, call: index + 1 })));
