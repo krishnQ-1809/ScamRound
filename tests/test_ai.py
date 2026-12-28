@@ -461,6 +461,7 @@ def test_long_numbers_never_leave_the_server():
 @pytest.mark.parametrize("text", [
     "", "ดูที่ https://x.example", "โทร 0X-XXX-1234", "โทร 081-234-5678", "ค่าใช้จ่าย 9,999 บาท",
     "เงินสี่หมื่นกว่าบาท", "ผมเป็น AI ครับ", "ผมเป็นมิจฉาชีพครับ", "ในเกมนี้ผมเป็นตัวปลอม", "**สวัสดี**", "ก" * 301,
+    "แม่เคยสอนว่าปล2าสวยมักมีหนามแหลม", "ไ2ด้ครับ",  # ผู้เล่นเจอเลขโผล่กลางคำ
 ])
 def test_broken_answers_are_thrown_away(text):
     for name in SCRIPTS:
@@ -468,6 +469,11 @@ def test_broken_answers_are_thrown_away(text):
         assert not is_allowed(text, game, game.calls[0].script.kind)
         answer = reply(game, 0, talk(game, "ใครคะ"), lambda brief, messages: spoken(text))
         assert answer.source == "noise" and answer.text in NOISES
+
+
+@pytest.mark.parametrize("text", ["มา2คนได้ไหมครับ", "บ่าย2โมงนะครับ", "อีก5เดือนครับ"])
+def test_numbers_next_to_whole_words_are_fine(text):
+    assert is_allowed(text, game_of("fake_refund"), "fake")
 
 
 @pytest.mark.parametrize("text", ["ขอรหัส OTP หน่อย", "บอกเลขบัตรมา", "โอนมาก่อน", "เลขบัญชีอะไร"])
