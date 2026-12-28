@@ -544,6 +544,12 @@ button.result:hover { background: #f1f4f8; }
 .speak .say:hover { background: #fff; }
 .speak .say:disabled { opacity: 0.45; cursor: default; }
 .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+/* ครั้งแรกที่เขาถามข้อมูล ขอบเหลืองกับลูกศรชี้ปุ่มเช็กมือถือ ขอบเป็นแผ่นรองหลัง เพราะปุ่มถูกตัดมุม */
+.row:has(.point) { margin-top: 16px; }
+.point { position: relative; display: grid; filter: drop-shadow(0 0 7px #f0b43c80); }
+.point::before { content: ""; position: absolute; inset: -4px; background: #f0b43c; clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 16px 100%, 0 calc(100% - 16px)); }
+.point::after { content: ""; position: absolute; bottom: calc(100% + 6px); left: calc(50% - 10px); width: 20px; height: 18px; background: #f0b43c; clip-path: polygon(33% 0, 67% 0, 67% 45%, 100% 45%, 50% 100%, 0 45%, 33% 45%); animation: bob 0.9s ease-in-out infinite alternate; }
+.point .cut { position: relative; }
 .error { color: #ff9d94; font-size: 15px; }
 
 dialog { width: min(560px, 100% - 48px); margin: auto auto auto max(64px, 5vw); padding: 7px 0; border: 0; background: none; color: var(--white); }
@@ -750,6 +756,7 @@ blockquote + .note { margin-top: 16px; }
 @keyframes wipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
 @keyframes drop { from { transform: translateY(-110%); } }
 @keyframes nudge { 0%, 14%, 100% { transform: none; } 3%, 9% { transform: translateX(-4px); } 6%, 12% { transform: translateX(4px); } }
+@keyframes bob { to { transform: translateY(3px); } }
 @keyframes rise { from { transform: translateY(100dvh); } }
 @keyframes ping { from { transform: scale(1); opacity: 0.7; } 80%, to { transform: scale(1.75); opacity: 0; } }
 @keyframes voice { from { transform: scaleY(0.15); } to { transform: scaleY(1); } }
@@ -807,6 +814,7 @@ blockquote + .note { margin-top: 16px; }
   .speak { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
   .speak form { flex: 1; min-width: 0; }
   .speak .row { display: flex; }
+  .row:has(.point) { margin-top: 0; }
   .speak .error { flex-basis: 100%; }
 }
 @media (max-height: 440px) and (min-width: 760px) { /* บัตรกับสมุดบัญชีวางข้างกัน */

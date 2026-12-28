@@ -31,13 +31,14 @@ export function initial(game) {
     transfer: null, // คำขอโอนเงินของสายนี้ done คือโอนไปแล้ว
     dial: null, // สายที่กำลังโทรออก สายเดิมถูกพักไว้ บทสนทนาอยู่ใน records[].dials
     held: false,
+    pointer: null, // ลูกศรชี้ปุ่มเช็กมือถือ null ยังไม่เคยขึ้น, on กำลังขึ้น, used ขึ้นไปแล้ว ไม่ขึ้นอีก
     thing: null, // ของใกล้ตัวที่หยิบอยู่: "id" หรือ "book"
     summary: null,
   };
 }
 
 // ตัดส่วนที่เขาบอกว่าไม่ต้องทำออกก่อน เช่น "ไม่ต้องโอนเงินมา" แล้วค่อยดูว่าเขาขออะไร
-const REFUSED = /(ไม่ต้อง|ไม่ขอ|ไม่ได้ขอ|ไม่ให้|ไม่มี|ไม่เคย|อย่า|ห้าม)\S*(\s?(OTP|รหัส)\S*)?/gi;
+const REFUSED = /(ไม่ต้อง|ไม่ขอ|ไม่ได้ขอ|ไม่ให้|ไม่มี|ไม่เคย|อย่า(?!ง)|ห้าม)\S*(\s?(OTP|รหัส)\S*)?/gi;
 const SAID = {
   accused: /ฟอกเงิน|พัวพัน/,
   money: /โอน(เงิน)?(ก่อน|มา|\S{0,16}มา(ให้|ก่อน|ตรวจ))|ค่าดำเนินการ|เงินประกัน|ค่าธรรมเนียม/,
@@ -45,6 +46,14 @@ const SAID = {
 };
 
 // เรื่องที่เกิดขึ้นจริงแล้วในสายนี้ คนใกล้ตัวจะคุยเรื่องไหนได้ขึ้นกับตรงนี้
+// เขาถามเรื่องที่หาคำตอบได้ในมือถือ นับเลขสำคัญด้วย ถ้าชี้เฉพาะคำถามของตำรวจจริง ลูกศรจะใบ้คำตอบ
+const IN_PHONE = /โอน.{0,30}(กี่โมง|ตอนไหน|เวลาไหน|เมื่อไ)|(ร้าน|เพจ|คนขาย|บัญชี).{0,15}ชื่ออะไร|ชื่อ(ร้าน|เพจ|คนขาย)|(พูด|บอก|ทัก|คุย|ตอบ|พิมพ์|ข้อความ).{0,25}สุดท้าย|หลักฐาน.{0,20}(อะไร|ไหม|บ้าง|หรือเปล่า)|(เจอ|รู้จัก).{0,6}(ร้าน|เพจ|คนขาย)|เปิดดู|ดูใน(มือถือ|แอป|แชต)/;
+export function asksForInfo(text) {
+  const wanted = text.replace(/(ถ้า|หาก)\S{0,6}ใคร.{0,40}/g, "").replace(REFUSED, ""); // "ถ้าใครขอรหัสอย่าให้" คือคำเตือน
+  return IN_PHONE.test(wanted) || SAID.secret.test(wanted);
+}
+const pointed = ({ pointer }) => (pointer === "on" ? "used" : pointer);
+
 export function happened({ game, records, callIndex, transfer, phase }) {
   const { messages, dials, looked } = records[callIndex];
   const heard = messages.filter(({ role }) => role === "officer").map(({ text }) => text.replace(REFUSED, " "));
@@ -241,6 +250,7 @@ export function reduce(state, action) {
         ...state,
         phase: "talking",
         screen: "phone",
+        pointer: pointed(state),
         records: addMessage(state, "officer", opener),
       };
     }
@@ -249,6 +259,7 @@ export function reduce(state, action) {
       return {
         ...state,
         screen: action.screen === "phone" && state.dial ? "dial" : action.screen,
+        pointer: action.screen === "phone" ? state.pointer : pointed(state),
         search: action.fresh ? null : state.search, // กลับไปหน้าสถานี
         records: CALLING.includes(action.screen) ? state.records : look(state, action.screen),
       };
@@ -258,6 +269,7 @@ export function reduce(state, action) {
         ...state,
         screen: "thread",
         thread: action.sender,
+        pointer: pointed(state),
         records: look(state, "messages"),
         ...withInbox(state.inbox.map((sms) => (sms.sender === action.sender ? { ...sms, fresh: false } : sms))),
       };
@@ -274,6 +286,7 @@ export function reduce(state, action) {
       if (!text || text.length > MAX_LENGTH) return state;
       return {
         ...state,
+        pointer: pointed(state),
         records: addMessage(state, "player", text, state.held ? { held: true } : {}),
         held: false,
         draft: "",
@@ -295,6 +308,7 @@ export function reduce(state, action) {
         draft: source === "noise" && !state.draft ? lastSaid(state.records[state.callIndex].messages) : state.draft,
         pending: false,
         phase: ended ? "ended" : "talking",
+        pointer: !state.pointer && !ended && asksForInfo(text) ? "on" : state.pointer,
         transfer: transfer ?? state.transfer,
       };
     }

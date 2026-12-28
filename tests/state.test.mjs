@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { afterCall, canDial, canPay, checks, clock, dialMessages, dialedBefore, forgedSms, friendFirst, happened, hasChecked, initial, missed, openBeats, reduce, suggestions } from "../app/static/state.js";
+import { afterCall, asksForInfo, canDial, canPay, checks, clock, dialMessages, dialedBefore, forgedSms, friendFirst, happened, hasChecked, initial, missed, openBeats, reduce, suggestions } from "../app/static/state.js";
 
 const game = (calls = 1) => ({
   game_id: "g",
@@ -493,4 +493,28 @@ test("the ending explains fake SMS that used the station's name", () => {
   assert.doesNotMatch(lines([quiet, fake], ["real", "fake"], 1), /ห้องเดียวกับ/);
   assert.equal(lines([real, fake], ["real", "fake"], 0), null);
   assert.equal(lines([real, quiet], ["real", "fake"], 1), null);
+});
+
+test("questions the phone can answer are noticed, from real and fake police alike", () => {
+  for (const text of [
+    "คุณโอนเงินไปตอนกี่โมงคะ", "คนขายใช้ชื่ออะไรครับ", "คนขายพูดอะไรไว้เป็นอย่างสุดท้ายคะ", "แล้วลุงไปเจอร้านขายปลากัดนี้จากที่ไหนมาล่ะ",
+    "ตอนนี้ลุงมีหลักฐานอะไรเก็บไว้บ้างครับ", "ขอเลขบัญชีที่จะรับเงินคืนด้วยครับ", "บอกเลขบัตรประชาชนมา",
+  ]) assert.ok(asksForInfo(text), text);
+  for (const text of [
+    "สวัสดีครับ ผมโทรจากสถานี", "สะดวกมาวันพุธกี่โมงคะ", "ถ้าใครโทรมาขอรหัส OTP อย่าให้นะคะ", "ไม่ต้องส่งเลขบัตรทางโทรศัพท์ค่ะ", "ขอเลื่อนเป็นช่วงบ่ายได้ไหมครับ",
+  ]) assert.ok(!asksForInfo(text), text);
+});
+
+test("the arrow to the phone shows once, until the player reacts", () => {
+  const question = replied({ text: "คนขายใช้ชื่ออะไรครับ" });
+  const first = run(talking(2), ...say("ค่ะ"), question);
+  assert.equal(talking().pointer, null);
+  assert.equal(first.pointer, "on");
+  assert.equal(run(first, { type: "sms", sms: [{ sender: "ก", text: "ข" }] }).pointer, "on");
+  for (const reaction of [[{ type: "open", screen: "home" }], [{ type: "read", sender: "ร้านค้า" }], say("ไม่รู้"), nextCall]) {
+    const after = run(first, ...reaction);
+    assert.equal(after.pointer, "used");
+    assert.equal(run(after, ...say("ค่ะ"), { ...question, callIndex: after.callIndex }).pointer, "used");
+  }
+  assert.equal(run(talking(), ...say("ค่ะ"), replied({ text: "คนขายใช้ชื่ออะไรครับ", ended: true })).pointer, null);
 });

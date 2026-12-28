@@ -623,11 +623,12 @@ function chatLog(messages, pending, isNew, canFlag = false) {
 }
 
 const mainCall = () => ({
-  ...state, hint: "พิมพ์สิ่งที่จะพูด", onDraft: "draft", onSend: send, onEnd: () => dispatch({ type: "hangup" }),
+  ...state, point: state.pointer === "on", hint: "พิมพ์สิ่งที่จะพูด", onDraft: "draft", onSend: send, onEnd: () => dispatch({ type: "hangup" }),
 });
 
 // ช่องพูด ใช้ทั้งสายหลักและสายที่โทรออก
-function speakBox({ draft, pending, error, hint, onDraft, onSend, onEnd } = mainCall()) {
+function speakBox({ draft, pending, error, point = false, hint, onDraft, onSend, onEnd } = mainCall()) {
+  const check = button("เช็กมือถือ", () => open("home"), "cut");
   const input = el("input", {
     type: "text", id: "say", value: draft, maxLength: MAX_LENGTH, autocomplete: "off",
     placeholder: hint, label: hint, readOnly: pending,
@@ -638,7 +639,7 @@ function speakBox({ draft, pending, error, hint, onDraft, onSend, onEnd } = main
     el("form", { on: ["submit", (event) => { event.preventDefault(); onSend(); }] },
       input, el("button", { class: "cut say", disabled: pending }, "พูด")),
     el("div", { class: "row" },
-      button("เช็กมือถือ", () => open("home"), "cut"),
+      point ? el("span", { class: "point" }, check) : check,
       button("วางสาย", onEnd, "red cut")));
 }
 
